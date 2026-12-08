@@ -1,165 +1,155 @@
 # Chapter 2: Four Parts to Every Call, and Three Places It Breaks
 
-**Summary**: *Every request to Claude carries the same four parts, and every failure worth debugging sits in one of three seams between them. Hold the seams apart and a whole family of scenarios answers itself: which failures deserve another attempt, which need repairing before the call leaves the building, and which arrive wearing a perfectly healthy status code. Muddle them and an afternoon disappears into adding backoff to a malformed request, or into a network ticket about an answer the model gave on purpose.*
+**Summary**: *Every Claude API call has four parts, and failures occur at one of three seams between them. Separating those seams determines whether to fix the request, retry with backoff, or inspect an HTTP `200` response body (such as a model refusal) rather than misapplying retries or blaming the network.*
 
-## Four Parts Go Out on Every Call, and the Fourth One Is a Contract
+## Four Parts of Every Call (Cannot Trust `200` Alone)
 
-**Write the call out by hand** once, in a scratch file nobody keeps. Not because it ships that way. Everything a client library does afterwards is one of these **four parts**, and a failure inside a layer nobody has looked at gets **misattributed to the nearest layer** somebody has.
+Call Claude via the **REST API** at `https://api.anthropic.com` (`POST /v1/messages`).<sup>[1]</sup> Every call contains four parts:
 
-Claude is reached over a **REST API** at `https://api.anthropic.com`, and a message goes to **`POST /v1/messages`**.<sup>[1]</sup> That is the **address**. Then **three headers, none of them optional**: a **credential**, which is either an **`x-api-key`** value or an **`Authorization` bearer token**; an **`anthropic-version`** value such as `2023-06-01`; and **`content-type: application/json`**.<sup>[1]</sup> Then a JSON body. Then a response, which is where developers stop paying attention and where the interesting failures live.
+1. **Address:** Endpoint URL and HTTP method (`POST /v1/messages`).
+2. **Headers:** Three required headers—credential (`x-api-key` or `Authorization` bearer token), `anthropic-version` date (e.g., `2023-06-01`), and `content-type: application/json`.<sup>[1]</sup>
+3. **Body:** JSON payload (model, messages, max tokens, tools, etc.).
+4. **Response:** HTTP status code, response headers, and JSON body.
 
-Call that shape the **four-part call**: an **address**, headers that authenticate and pin a version, a body, and a response you have to **interpret rather than read**.
-
-| Part | What it carries | What its failure looks like |
+| Part | What it carries | What a failure looks like |
 |---|---|---|
-| Address | Endpoint and HTTP method | A `404`, on a path that looks right |
-| Headers | Credential, API version, content type | A `401` or a `403`, identical on every attempt |
-| Body | The JSON payload of the request | A `400`, or a `413` past 32 MB |
-| Response | Status code, headers, JSON body | Nothing at all, until something downstream falls over |
+| **Address** | Endpoint URL and HTTP method | A `404` on a path that looks right |
+| **Headers** | API key, `anthropic-version`, content type | A `401` or `403`, failing the exact same way every time |
+| **Body** | The JSON request payload | A `400`, or a `413` if the payload is over 32 MB |
+| **Response** | Status code, headers, and JSON body | No HTTP error at all—until your downstream code crashes on the text |
 
-The last row is the one worth staring at. A **status code** answers whether the **exchange completed**. The **body answers** what **came back**. Those are **two separate questions**, and code that checks the first and assumes the second is the **most common defect** on this material.
+- **Do not trust `status == 200` alone:** HTTP status only confirms the network exchange completed; always check the response body for usable output.
 
-## The Client Library Is Somebody Else's Maintained Copy of That Boilerplate
+## Official SDKs Handle the Plumbing
 
-Anthropic publishes **official clients for seven languages**, Python, TypeScript, C#, Go, Java, PHP and Ruby, alongside an **`ant` command-line tool** aimed at **shell scripting** and interactive use.<sup>[2]</sup> A client sends the required headers itself, so the version pin and the **credential** stop being something anybody has to remember.<sup>[1]</sup>
+Anthropic maintains official SDKs for seven languages—**Python, TypeScript, C#, Go, Java, PHP, and Ruby**—plus the **`ant` CLI** for shell scripts and interactive terminal use.<sup>[2]</sup> SDKs hit the same endpoint and model as raw HTTP (they do not make Claude smarter), automatically attach credential and `anthropic-version` headers,<sup>[1]</sup> and provide:
 
-The library and a hand-written HTTP call reach the **same endpoint and the same model**. Nothing about the **answer improves**. What changes is **who owns the parts**, and the parts are duller and more numerous than they look from outside:
+- **Typed exceptions:** Catch the most specific exception class first rather than matching error message text.<sup>[3]</sup>
+- **Built-in retries:** Transient errors retry automatically.
+- **Auto-pagination:** List endpoints return iterators that follow page cursors.<sup>[1]</sup>
+- **Safety checks and sockets:** Non-streaming calls check a 10-minute ceiling before sending; sockets use **TCP keep-alive** to prevent idle drops.<sup>[3]</sup>
+- **Easy debugging:** Responses expose `request-id` directly as a property instead of requiring raw header parsing.<sup>[3]</sup>
 
-Errors arrive as **typed exceptions rather than raw JSON**, and the documentation is explicit that **catching those classes** beats matching on the text of a message, **most specific class first**.<sup>[3]</sup> A **retry policy** is already there. List endpoints come with an **iterator that follows the page cursor**.<sup>[1]</sup> Non-streaming message requests are validated against a **ten-minute ceiling** before they are sent, and the socket is configured for **TCP keep-alive** so an idle network path is less likely to drop underneath the call.<sup>[3]</sup> The **`request-id`** on every response is exposed as a property rather than left in a header bag.<sup>[3]</sup>
+Avoid three client anti-patterns:
+- **The hand-rolled client:** Custom `requests` or `fetch` wrappers force you to maintain new API headers, pagination rules, and error types manually.
+- **A foreign client plus a translation shim:** OpenAI-compatible shims are not general-purpose Messages API clients<sup>[2]</sup> and add translation quirks for unscheduled provider switches.
+- **Shelling out to the `ant` CLI per request:** Meant for shell and interactive use,<sup>[2]</sup> spawning `ant` per backend request loses typed exceptions and HTTP connection reuse while adding OS process startup overhead.
 
-None of that is hard. All of it is **maintenance**, and it **accrues to whoever wrote** it.
+## Retries Default to Two Attempts (Configurable via `max_retries`)
 
-The **hand-rolled client** is the first named anti-pattern here, and it is seductive precisely because the **first version works**. A **general HTTP library**, three headers typed out, a JSON body, done in twenty minutes. What that produces is a **private fork** of a library nobody wanted to own. It now has to **track the API by hand**, forever, at the priority such work actually gets.
+Official SDKs apply a configurable default retry policy:
+- Retry **2 times by default** using **exponential backoff**, honoring server `retry-after` headers.
+- Adjust or disable (`0`) via `max_retries` (e.g., for tight latency budgets).<sup>[3]</sup>
+- Retry **connection errors**, `408`, `409`, `429`, and **`500` or higher** by default.<sup>[4]</sup>
 
-The **foreign client plus a translation shim** is the second, and it usually arrives **dressed as portability**. Anthropic does publish libraries that expose Claude through another framework's surface, including a path that speaks the OpenAI SDK's shape, and it says plainly that these are not **general-purpose Messages API clients**.<sup>[2]</sup> A shim buys a second API's semantics and **one more layer to debug** through, in exchange for a provider switch nobody has scheduled.
-
-The **subprocess call** is the third. The command-line tool is documented for **shell scripting and interactive use**.<sup>[2]</sup> A service that shells out to it once per request has traded **typed errors and connection reuse** for a process boundary it now pays for on every call.
-
-## Retries Default to Two Attempts, and Two Is a Setting Rather Than a Law
-
-Ask what happens when a call fails for a reason that has nothing to do with the request, and the documented answer is specific. The official clients **retry transient failures** with **exponential backoff**, **twice by default**, honouring a **`retry-after` header** when the service sends one, and every client exposes a **maximum-retries option** that **adjusts or switches off** that behaviour.<sup>[3]</sup> The retried set is named too: **connection errors of any kind**, `408`, `409`, `429`, and anything at or above 500.<sup>[4]</sup>
-
-Both **halves of that sentence carry weight**, and scenarios on this material almost always turn on one of them.
-
-| Claim about the library's retries | Verdict |
+| Claim about the SDK's retries | Verdict |
 |---|---|
-| Nothing happens unless application code does it | Wrong. A default policy ships and runs |
-| Something happens and nothing can change it | Wrong. Maximum retries is a client option, and zero disables it |
-| Connection faults retry, throttling passes through | Wrong. Throttling is in the retried set, and it is the common case |
-| A default exists and a setting adjusts it | Correct, and the only description that fits a client library |
+| *"Nothing retries unless our app writes a retry loop."* | **Wrong.** A 2-retry policy is already active by default. |
+| *"The SDK retries automatically and you cannot change it."* | **Wrong.** `max_retries` lets you adjust it or set it to `0`. |
+| *"Connection faults retry, but `429` throttling does not."* | **Wrong.** `429` throttling is in the default retry list. |
+| *"A default policy runs automatically, and a setting adjusts it."* | **Correct.** Accurate description of the SDK. |
 
-The useful thing to tell a teammate lands between the two obvious answers. A **policy is already running**, whether or not anybody chose it, and a team on a **tight latency budget** can **turn it down** or off in one line.
+Avoid **three common retry traps**:
+1. **A retry loop wrapped around a retry loop:** A 3-attempt app loop around an SDK (2 retries = 3 tries) sends **$3 \times 3 = 9$ trips** per failing call.
+2. **Outer timeouts don't reset on retries:** An outer 10-second total timeout keeps ticking across failed attempts and backoff pauses (e.g., 5s failure + 2s wait leaves 3s for the retry).<sup>[4]</sup>
+3. **Not every `429` is temporary:** Rate-limit `429`s clear after waiting; a **spend cap** `429` has no `retry-after` header and fails until billing/access is restored<sup>[3]</sup>—an unbounded loop (`while True`) hangs worker threads indefinitely.
 
-A **retry loop wrapped around a retry loop** is the anti-pattern, and it is pure arithmetic. Three attempts of your own around a default of two gives **nine trips** to a service that has already asked for a pause. Nobody writes that deliberately. It happens because the **outer loop** was written by somebody who assumed the **inner one did not exist**.
+## Long-Lived and Two-Way Are Separate Traits (Only One Needs a WebSocket)
 
-Two more traps sit close by. A **timeout set across a whole request lifecycle** does not **restart** when the library retries,<sup>[4]</sup> so a generous outer deadline can expire in the middle of a policy that was about to succeed. And not every `429` is transient. One raised by a **usage tier's spend cap** carries no **`retry-after` header** and keeps failing until access is restored,<sup>[3]</sup> so an **unbounded retry loop** against it turns a **billing problem into an outage**.
+Do not choose a **WebSocket** merely for *"real time"*; evaluate two separate traits:
+1. **Connection duration:** Seconds for one reply vs. minutes or hours.
+2. **Unprompted push capability:** Who can push data without waiting for a request.
 
-## Persistent and Two-Way Are Separate Properties, and Only One Needs a WebSocket
-
-Teams reach for a **websocket** when somebody says the words "real time", which is the **wrong trigger**. Two **properties decide the shape**, and they are independent: how long the **relationship lasts**, and how many **directions carry messages** that nobody asked for.
-
-| Shape | Who can send unprompted | What it costs | When it fits |
+| Pattern | Who can push unprompted? | What it costs | When it fits |
 |---|---|---|---|
-| Request and response | Neither end | One connection setup per exchange | A question with one answer |
-| Repeated polling | Neither end | Request volume, and staleness bounded by the interval | Cheap checks on something that changes slowly |
-| Held-open one-way response | Server only | A connection tied up for the length of the response | Output arriving in pieces while a human waits |
-| WebSocket | Both ends | A connection to keep alive, reconnect and monitor | A long-lived exchange where both ends push |
+| **Request & response** | Neither end | One connection setup per question | Ask one question, get one full answer |
+| **Repeated polling** | Neither end | Extra request volume; data is always slightly stale | Cheap checks on data that changes slowly |
+| **Held-open one-way response (SSE)** | Server only | Connection stays open until the reply finishes | Streaming Claude's tokens word-by-word while a user waits |
+| **WebSocket** | Both ends | Keeping sockets alive, reconnecting, and monitoring | Long-lived sessions where both sides initiate messages |
 
-Read down the **first column** and the decision falls out. **Updates arrive as they happen**, from the other end, **unasked**. Messages go back over the **same connection**. The relationship is measured in **minutes or hours rather than milliseconds**. That combination is what a websocket was built for, and every substitute reintroduces something the combination was meant to remove.
+Exam traps on transport patterns:
+- **Polling relabeled as real time:** Shrinking a polling interval (e.g., 5s to 500 ms) generates 10× traffic while data stays slightly stale—reject exam options whose only fix is a shorter polling interval.
+- **Treating a held-open HTTP stream as a two-way channel:** `stream: true` uses **Server-Sent Events (SSE)**, a one-way server-to-app stream;<sup>[5]</sup> sending a new user message requires a new HTTP request.
+- **MCP tunnel (Anthropic's WebSocket use case):** Your internal proxy opens an **outbound-only** WebSocket to connect Claude to private MCP servers—needing zero inbound firewall ports or public exposure<sup>[6]</sup>—with an encrypted TLS handshake inside the tunnel.<sup>[7]</sup> Once connected, **both** sides initiate messages; *who opens the connection* (outbound from your network) is distinct from *who sends messages* (both Claude and your server).
 
-Polling is the substitute people accept without noticing. **Shortening the interval** buys **freshness with request volume**, and the interval never reaches zero, so the data is always as old as the gap between checks. **Polling relabelled as real time** is the anti-pattern, and the tell in a scenario is a proposal that gets better when a **number gets smaller**.
+## Three Failure Seams (Only the Middle One Should Be Retried)
 
-The other substitute is subtler. An ordinary **HTTP response held open** carries **data one way**, from the server to you. Claude's own streaming works exactly like this, over **server-sent events**,<sup>[5]</sup> and chapter 3 covers what that means for consuming a message. It is the right shape for **output arriving progressively**. It is not a channel, because your only way to say anything back is to **open a fresh request**, which is the cost the persistent connection was supposed to remove. The **held-open response treated as a two-way channel** is worth naming for that reason.
+Identify which of the **three seams** failed before acting; applying the wrong seam's fix worsens the issue:
 
-Anthropic's own products use the protocol where the properties call for it. An **MCP tunnel** connects Claude to servers inside a **private network** over an **outbound-only connection**, so no **inbound firewall port** has to be opened and no origin gets exposed publicly.<sup>[6]</sup> The encrypted handshake to the customer's proxy is then carried inside that **tunnel's WebSocket stream**.<sup>[7]</sup> Which **end opened the connection** and which end sends over it are **two different facts**, and confusing them is how a security review ends up asking for a **firewall change nobody needs**.
-
-## Three Seams, and Only the Middle One Deserves Another Attempt
-
-Every failure in the **four-part call** lands in one of **three seams**. **Naming the seam first** is the whole **diagnostic skill**, because each one responds to a different repair and each one gets worse under the repair that belongs to a neighbour.
-
-| Seam | How it announces itself | What repairs it | What makes it worse |
+| Seam | What failures look like | How to fix it | What makes it worse |
 |---|---|---|---|
-| Integration | `400`, `401`, `403`, `404`, 413. Identical on every attempt<sup>[3]</sup> | Fix the request, the credential or the size | Backoff, which pays repeatedly for the same answer |
-| Transport | Connection faults, `429`, `500`, 529. Intermittent, clustering under load<sup>[3]</sup> | Bounded retries with backoff, honouring `retry-after` | A tighter loop, and no ceiling on attempts |
-| Output | HTTP `200`, and the content is unusable | Validation, a schema, a fallback model | Reading the status code and stopping there |
+| **Integration seam** (What you sent) | `400`, `401`, `402`, `403`, `404`, `413`. Fails identically every time<sup>[3]</sup> | Fix your request body, API key, permissions, or payload size | Adding retry backoff—paying repeatedly for the same error |
+| **Transport seam** (Getting it there) | Connection drops, `408`, `409`, `429`, `500`, `504`, `529`. Intermittent, clusters under load<sup>[3]</sup> | Bounded retries with exponential backoff, honoring `retry-after` | Retrying in a tighter loop, or retrying forever with no limit |
+| **Output seam** (What came back) | HTTP `200`, but the text is unusable or refused | Inspect `stop_reason`, validate output/JSON, or switch models | Checking `status == 200` and assuming everything succeeded |
 
-The **integration seam** belongs **entirely to the caller**. Its signature is **determinism**. The same bytes fail the same way at three in the morning as they did in the test. A `413` past the **32 MB request ceiling** will never succeed on the fourth attempt.<sup>[3]</sup>
+- **Integration seam:** Your side is wrong (`413` over the 32 MB limit fails identically on attempt #4 as on attempt #1).<sup>[3]</sup>
+- **Transport seam:** The **only** seam where backoff retries help (`529` overloaded, `500` server error).<sup>[3]</sup>
+- **Output seam:** HTTP error handlers miss `200` failures. A model **refusal** returns HTTP `200` with `stop_reason: "refusal"` (validate `stop_reason` and retry with another Claude model if needed, rather than treating it as a network outage),<sup>[8]</sup> and streaming error events can arrive *after* the HTTP `200` header is sent.<sup>[3]</sup>
+- **Free debugging habit:** Always log `request-id` on failures—it is the only ID Anthropic Support can use to look up that exact API call.<sup>[1]</sup>
 
-The **transport seam** is what the library's retry policy exists for, and it is the only seam where another attempt is a **reasoned act rather than a hope**. A **`529`** reports the service **temporarily overloaded**. A `500` carries the documented instruction to retry with **exponential backoff**.<sup>[3]</sup>
+## Eleven Status Codes by Seam
 
-The **output seam** is where developers get hurt, because **everything above it worked**. A **refusal arrives as a successful `200`** response carrying a **`stop_reason` of `refusal`**. The usual repair is sending the same request to a **different model** rather than treating the response as an error.<sup>[8]</sup> With a streamed response the situation is sharper still: an error can occur after the API has **already returned a `200`**, so it does not surface through the ordinary error path at all.<sup>[3]</sup> Humans reading a log line **cannot tell a refusal from an answer** unless somebody wrote code to record which one it was.
+Check which seam a status code belongs to before acting.<sup>[3]</sup>
 
-One habit closes this out, and it costs nothing. Every **response carries** a **`request-id`**, and support asks for it because it is the only **handle that identifies a single call**.<sup>[1]</sup> **Log it on failure** and a report stops being a description of a bad afternoon.
+**Request, credential, or account errors (7)** — do not retry (except `409`):
 
-## Eleven Documented Codes, and the Seam Each One Belongs To
+| Code | Error type | Meaning |
+|---|---|---|
+| `400` | `invalid_request_error` | Bad request format/content; also catch-all for unlisted `4xx` errors and some spend limits |
+| `401` | `authentication_error` | API key missing, invalid, revoked, or expired |
+| `402` | `billing_error` | Account billing or payment details need attention |
+| `403` | `permission_error` | Valid API key lacks permission for this specific resource |
+| `404` | `not_found_error` | URL path or resource ID does not exist |
+| `409` | `conflict_error` | Concurrent edit conflict or unique value already taken |
+| `413` | `request_too_large` | Payload exceeds endpoint byte limit (32 MB for Messages) |
 
-The **seam** is the thing to carry into a question. The **codes are a lookup**, and a lookup you **half remember** is worse than none at all, because it **sorts confidently** into the **wrong seam** and then applies that seam's repair.<sup>[3]</sup>
+**Load, timeout, or rate-limit errors (4)** — wait and retry:
 
-Seven of them say the **request, the credential or the account** is wrong, and another attempt changes nothing about any of them.
+| Code | Error type | Meaning |
+|---|---|---|
+| `429` | `rate_limit_error` | Rate limit, monthly spend cap, or workspace spend limit |
+| `500` | `api_error` | Internal fault inside Anthropic's systems |
+| `504` | `timeout_error` | Request timed out on the server while processing |
+| `529` | `overloaded_error` | Service temporarily overloaded |
 
-| Code | Error type | What it means |
-|:----|:------------------|:--------------------------|
-| `400` | `invalid_request_error` | The format or content of the request, and the catch-all for 4XX codes with no entry of their own |
-| `401` | `authentication_error` | The key is malformed, revoked or expired |
-| `402` | `billing_error` | Billing or payment details need attention |
-| `403` | `permission_error` | The key is genuine and is not entitled to this resource |
-| `404` | `not_found_error` | The endpoint path, or a resource id inside the URL |
-| `409` | `conflict_error` | A concurrent modification, or a unique value already taken |
-| `413` | `request_too_large` | Past the byte ceiling for that endpoint |
-
-Four say the **service**, or the **pace you are calling** it at, and **waiting** is part of every repair.
-
-| Code | Error type | What it means |
-|:----|:------------------|:--------------------------|
-| `429` | `rate_limit_error` | A rate limit, a monthly spend cap, or a workspace spend limit |
-| `500` | `api_error` | A fault inside Anthropic's own systems |
-| `504` | `timeout_error` | The request timed out while being processed |
-| `529` | `overloaded_error` | The service is temporarily overloaded |
-
-Three of the eleven repay a **second reading**.
-
-A `400` is a **catch-all rather than a diagnosis**. It covers **4XX codes** that have no entry of their own, and a **spend limit** you set on your own organisation or workspace returns one, except on a **Claude Code workspace**, which can answer `429` instead.<sup>[3]</sup> A `400` is therefore no **proof that a body is malformed**, and a scenario pairing one with a spend limit is not describing a broken request.
-
-`401`, `402` and `403` all say the **caller may not proceed**, for **three unrelated reasons**. The **key is bad**, the account owes money, or the key is perfectly good and **lacks this one permission**. Three repairs, and not one of them is another attempt.
-
-`409` is the **exception inside the first table**. The client **retries connection errors**, `408`, `409`, `429` and `500` or above by default,<sup>[4]</sup> which reads as a contradiction until you read what a **conflict** is: a state some other **writer may already have let go** of. Retrying it is the documented repair.<sup>[3]</sup> Every other code in that table fails the same way forever.
+**Exam rules:**
+1. **`400` ≠ always broken JSON:** `400` is the catch-all for unlisted `4xx` errors and org/workspace spend limits (Claude Code workspaces can return `429` instead).<sup>[3]</sup>
+2. **`401`, `402`, and `403` are distinct:** Bad key (`401`), unpaid bill (`402`), or valid key lacking resource permission (`403`)—never retry any of them.
+3. **`409` is the exception:** Though `4xx`, the SDK retries `409` by default<sup>[4]</sup> because a concurrent-writer conflict can clear once the other writer finishes.<sup>[3]</sup>
 
 ## How Wrong Answers Are Built on This Material
 
-Wrong answers on **integration mechanics** almost never describe something impossible. They describe a **real technique**, correctly, **applied one seam over** from where it belongs. Three assumptions produce most of them.
+Wrong answers apply real engineering practices to the wrong seam:
 
-- A **library is either absent or immovable**. **Options split** into "your **code must do this itself**" and "the **library does this** and you cannot change it", and both miss the **shape a client library** actually has, which is a **documented default with a knob** on it. Whenever a scenario asks what happens to **transient failures**, the answer that survives says a **default runs** and **names it as configurable**.
-- **Freshness bought with request volume**, **sold as a connection**. An option that keeps asking is offered against a **requirement to be told**. It is a genuinely fine design for **slow-moving data** and it is the **wrong shape** when the **other end knows first**, because **latency stays pinned** to whatever **interval somebody picked**.
-- A **status code** read as a **verdict on the content**. **Options** that **treat `200` as success** and **everything else as failure** ignore a **whole seam**, and the scenarios that punish this are the ones where the **pipeline broke downstream** of a call that **never errored**.
-- A **heavier integration preferred to the maintained one**. Building against a **general HTTP client**, wrapping a **different provider's library**, or **shelling out to a process** all look like **engineering judgement**. Ask what each one now has to **track by hand** as the API moves.
+- **All-or-nothing SDK claims:** Reject extremes (*"no retries, write your own"* or *"retries can't be changed"*); a default policy runs and `max_retries` adjusts it.
+- **Polling as push:** Fast polling never eliminates staleness and wastes requests compared to SSE or WebSocket push.
+- **HTTP `200` as valid output:** Inspect `stop_reason` and validate the body or stream error events to catch output-seam failures.
+- **Over-engineered clients:** Custom HTTP wrappers, translation shims for unscheduled provider switches, and per-request CLI shell-outs add bugs or latency for zero benefit.
 
-**Match** on what the **scenario** is doing rather than on the **domain** it is set in.
-
-| When the scenario says | The answer is usually | The trap is usually |
+| Scenario | Right answer | Wrong trap |
 |---|---|---|
-| A service pushes updates continuously and the app also sends messages back | A protocol built for a persistent two-way connection | Any option whose freshness depends on how often you ask |
-| A teammate asks whether application code needs its own retry logic | A default policy exists and the client exposes it as a setting | Calling it absent, or correct but unchangeable |
-| The language has an official Claude client and the team is starting an integration | Use the client and its documented pattern | Rebuilding headers, retries and parsing against a general HTTP library |
-| A call fails the same way on every attempt | The request, the credential or the size is wrong, and it is yours | Adding backoff to a deterministic failure |
-| Failures are intermittent and get worse under load | Bounded retries with backoff, honouring the interval the service names | A tighter loop, or retrying past a spend cap forever |
-| Nothing errored and a downstream step broke anyway | Inspect the response body and its stop reason, then validate | Treating a healthy status code as a healthy answer |
-| A status code arrives and the option sorts it by the number alone | Ask whether a later attempt could change the outcome, then repair the seam that owns it | Treating `400` as proof of a malformed body, or `409` as something retrying cannot clear |
-| Portability across model providers is offered as the reason | Cost the extra layer against a switch nobody has scheduled | A foreign client plus a translation shim |
+| Both sides push continuously over a long session | Persistent two-way protocol (WebSocket) | Shrinking polling interval to simulate "real time" |
+| Asked whether to code retry logic from scratch | Use SDK's built-in retry policy; tune `max_retries` | Claiming no retries exist or retries can't be adjusted |
+| New integration in a supported language | Official Anthropic SDK | Custom client with raw HTTP libraries |
+| Call fails identically on every try | Fix request, credential, or payload size (integration seam) | Adding exponential backoff to a permanent error |
+| Intermittent failures spike under heavy traffic | Bounded retries with backoff, honoring `retry-after` | Tighter retry loops, or retrying a spend-cap `429` forever |
+| HTTP `200` returned, downstream code crashed | Inspect `stop_reason`, check refusals/stream errors, validate | Treating HTTP `200` as proof response text is valid |
+| `400` or `409` error in logs | Check if retrying clears it (`409` yes; spend-limit `400` no) | Assuming every `400` is malformed JSON, or never retrying `409` |
+| OpenAI shim suggested "for future portability" | Official Messages SDK unless a switch is planned | Adding shim bugs and extra debugging layers prematurely |
 
-The transferable habit is to **name the seam before naming the fix**. Say out loud whether the failure is in what you **sent**, in getting it there, or in what **came back**, and roughly half the options in front of you **stop being plausible**.
+**Exam habit:** Ask which seam broke—**what you sent**, **getting it there**, or **what came back**—before picking a fix.
 
 ## What to Remember
 
-- The **four-part call** is **address, headers, body, response**: an endpoint and method, a **credential plus `anthropic-version` plus content type**, a JSON payload, and a reply that carries a **status code, headers and a body** you have to interpret separately.
-- **Official clients exist for seven languages** and send the **required headers** for you. They reach the **same endpoint and the same model** as a hand-written call; what differs is who **maintains the parts** as the API moves.
-- **Clients retry transient failures twice by default**, with **exponential backoff**, honouring **`retry-after`** when present, and **maximum retries is an option** you can raise, lower or set to zero. A default that is **present and adjustable** is the description that fits.
-- **Retried by default**: **connection errors, `408`, `409`, `429`**, and **`500` or above**. A **retry loop around the client's own** multiplies attempts, and an **outer deadline does not restart** when the library retries.
-- A **`429` from a spend cap** carries no **`retry-after`** and keeps failing until access resumes, so **retrying it indefinitely** converts a **billing problem into an outage**.
-- **Eleven documented codes**: `400` invalid request, `401` authentication, `402` billing, `403` permission, `404` not found, `409` conflict, `413` too large, `429` rate limit, `500` internal, `504` timeout, `529` overloaded. **`409`** is the only one **shaped like an integration failure** that the client **retries by default**, because the **conflicting state can clear**.
-- **Persistent and two-way are separate properties**. **Polling** leaves staleness **pinned to the interval**; a **held-open response pushes one way only**, server to client; a **websocket keeps one connection** on which **both ends send unprompted**.
-- **Three seams break a call**: **integration** (4xx, identical every attempt, yours to fix), **transport** (connection faults and 5xx, intermittent, retry with backoff), and **output** (**HTTP `200` with unusable content**, repaired by validation or a different model).
-- A **refusal is a successful `200`** carrying **`stop_reason: refusal`**, and a **streamed error can arrive after the `200`**, which is why **status-code-only error handling misses an entire seam**.
-- **Every response carries** a **`request-id`**. **Log it on failure**, because it is the **only identifier that names a single call** when you report one.
+- **Four call parts:** **address** (`POST /v1/messages`), **headers** (credential, `anthropic-version`, `content-type`), **JSON body**, and **response** (status code + headers + body).
+- **Official SDKs (7 languages):** Hit the exact same endpoint as raw HTTP while handling headers, typed exceptions (catch most specific first), pagination, 10-minute non-streaming checks, TCP keep-alive, and `request-id`.
+- **Client anti-patterns:** Avoid hand-rolled HTTP clients, foreign SDK translation shims for unscheduled switches, and shelling out to the `ant` CLI per API request.
+- **Default SDK retries:** Retry connection errors, `408`, `409`, `429`, and `500+` **twice by default** with exponential backoff and `retry-after` support; configure or disable via `max_retries`.
+- **Retry & timeout traps:** Don't wrap your own retry loop around SDK retries (3 × 3 = 9 trips); an outer lifecycle timeout does **not** reset when the SDK retries.
+- **Spend-cap `429`:** Has **no `retry-after` header** and fails until billing/access resumes; unbounded retries turn a billing cap into a full service outage.
+- **Long-lived vs. two-way:** Separate traits—polling has bounded staleness; SSE (`stream: true`) is held-open **one-way** (server to client); WebSockets (like outbound MCP tunnels) let **both sides** push unprompted.
+- **Debug by seam:** **Integration seam** (fix request/key/size—don't retry, except `409`), **transport seam** (bounded retries with backoff), and **output seam** (HTTP `200` with `stop_reason: "refusal"` or mid-stream error—validate and fall back).
+- **Failure logging:** Always log the response `request-id` on failure so Support can trace the exact call.
 
 ## Endnotes for this chapter
 

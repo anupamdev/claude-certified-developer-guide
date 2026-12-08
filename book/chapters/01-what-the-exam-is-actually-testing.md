@@ -1,113 +1,88 @@
 # Chapter 1: What This Exam Tests That an Interview Does Not
 
-**Summary**: *An interview asks whether you can build the thing. This exam asks whether you reached for the right mechanism, and almost every wrong answer it offers is a mechanism that works perfectly well somewhere else. That is the difficulty, and it is not a difficulty you can read past. This chapter sets the distinction up on the smallest material in the syllabus: what a token is, what the window is, why one request run twice returns two different answers, and which dial does which job. Four facts. A surprising number of later questions collapse once you hold them straight.*
+**Summary**: *This exam tests whether you can pick the right feature for a given constraint, because wrong answers are usually real features suited to different situations. This chapter covers four foundations: why identical requests vary, how tokens drive cost and limits, what the context window vs. API parameters control, and when to use few-shot examples.*
 
-## The Same Request Twice Returns Two Different Answers, and Nothing Is Broken
+## Identical Requests Return Different Answers
 
-Send a request. Send it again, **byte for byte identical**. The two responses will often **differ in wording**, sometimes in structure, occasionally in whether a particular caveat shows up at all.
+- Sending the exact same prompt twice can yield different wording, structure, or included details—this is normal, not a hidden timestamp, config change, or server version mismatch.
+- **Cause:** Claude generates one token at a time via probabilistic **sampling**, not deterministic lookup; early token choices diverge the rest of the reply.
+- Setting **temperature** to `0` narrows choices for greater consistency, but identical inputs can still produce different outputs on both Anthropic's API and third-party cloud providers.<sup>[1]</sup>
+- Software parsers break on minor variation (e.g., code expecting pure JSON crashes if Claude prepends `"Here is your data:"` before `{`).
+- **Two-part exam answer rule:** Always name both (1) the cause (**sampling**, not a bug) and (2) the engineering fix (validate output, retry on format failure, and lower temperature when consistency matters). Explaining only the cause is incomplete; treating sampling as a code bug is wrong.
 
-The **reflex** is to **open a ticket**. Something **upstream must be varying**: a stray timestamp in the prompt, a config that got redeployed, two versions of the code running behind a load balancer.
+## Tokens Drive Cost, Window Limits, and Reasoning
 
-Usually **nothing is varying**. **Generation proceeds one token at a time**, and every one of those choices is **sampled rather than looked up**. Two runs can therefore diverge at any single position and stay diverged for the rest of the response. Anthropic states the strong form of this plainly: **identical inputs can produce different outputs** even with **temperature set to 0**, on Anthropic's own inference service and on third-party providers.<sup>[1]</sup> Temperature 0 is not a **determinism switch**. It narrows the distribution. It does not collapse it to a point.
+- A **token** is the smallest unit of text Claude reads or writes (a word, part of a word, character, or byte)—roughly **3.5 characters** in English (varies by language).<sup>[2]</sup>
 
-**Humans absorb the rewording** without noticing it happened. A **parser** does not, and neither does a **downstream step** that expected a field where a sentence now sits.
-
-That is the first place this **exam separates from an interview**. An interviewer watching you debug would accept "it varies, that is expected" and move on. A scenario here will **describe the variation**, put a **plausible defect** beside it, and ask what you tell the teammate who found it. The **scored answer** is the one that **names the mechanism** and then says what the **application** does about it, because a developer who stops at "that is expected" has **explained the behaviour** and **shipped nothing**.
-
-What the application does about it is **validation**, a **retry on failure**, and **sampling settings** where **consistency** matters more than **variety**. None of those make the model repeat itself. They make the **surrounding system tolerant** of the fact that it will not.
-
-Hold on to the shape of that answer. It **recurs**: a **property of the technology**, then the **component that absorbs** it. An option that offers only the first half is **describing the world**. An option that offers only the second half is treating a **permanent property as a bug** with a fix.
-
-## A Token Is the Unit You Are Billed In, Limited By, and Debugging Against
-
-A **token** is the **smallest unit** the model works in, and it maps to **words, subwords, characters or bytes** rather than to anything as tidy as one word each. For Claude, a token is **roughly 3.5 English characters**, and the ratio moves with the language.<sup>[2]</sup>
-
-That definition is worth more than it looks, because **three separate things** in this syllabus are **measured in tokens** and people who have not internalised the unit treat them as **three unrelated topics**.
-
-| What is counted in tokens | Where it bites |
-|---|---|
-| Everything you send, on every request | The bill, and how much of the window is left |
-| Everything the model generates | The bill again, at a different rate, and the output cap |
-| Everything the model spends reasoning before it answers | The bill a third time, on work no human ever reads |
-
-The **third row** is the one that surprises people, and it is why the **effort setting** exists at all.
-
-## The Window Is Capacity, and Temperature Is Selection
-
-The **context window bounds** how much material one request may carry. It is finite, and it behaves as **working memory rather than storage**: **accuracy and recall degrade** as it fills, which Anthropic names **context rot**.<sup>[3]</sup>
-
-Now the single most **productive confusion** to clear up in this chapter, because it appears in **scenarios repeatedly** and it is always offered by a **colleague who sounds confident**.
-
-**Temperature** does not **affect capacity**. It **decides which candidate wins** at each step. It has no bearing whatsoever on how much **text a request can carry**. So when a **transcript will not fit** and a colleague proposes **raising the temperature**, they have not proposed a weaker fix. They have proposed acting on a part of the request that has no bearing on the problem. Turn it up or down and the wording of the failure varies while the **failure stands**.
-
-| Dial | What it changes | What it cannot change |
+| Token Type | What Is Counted | Why It Matters |
 |---|---|---|
-| Temperature and sampling settings | Which token gets chosen from the candidates | How much input fits, and what the response costs |
-| Context window | How much material one request can hold and cross-reference | How varied or repeatable the wording is |
-| `max_tokens` | How long the response may run | How much input fits |
-| Effort | How many tokens are spent reasoning before answering | How much input fits |
+| **Input** | Everything sent in the request | Increases your bill and consumes context window space |
+| **Output** | Everything Claude writes back | Increases your bill (at output pricing) and counts toward `max_tokens` |
+| **Thinking** | Internal reasoning before answering | Increases your bill even on hidden reasoning (main reason `effort` exists) |
 
-Read that table as **four separate machines** that happen to sit on the same request. The **capacity-versus-selection confusion** is the **named anti-pattern** here, and it is worth naming because it also runs the other way: a scenario where output wording is **inconsistent** is not repaired by **trimming the input**.
+## Context Window Controls Size; Temperature Controls Selection
 
-One **consequence** falls straight out and settles a whole class of question. When a scenario needs a **long document held together**, so that a reference in section nine resolves against something in section two, both sections have to be in the **same request**. That is **capacity**. No **sampling setting**, no **latency improvement** and no **output cap** has anything to say about it.
+- The **context window** is the maximum text a single API call can hold (short-term working memory, not a hard drive). Accuracy and recall degrade as it fills (**context rot**).<sup>[3]</sup>
+- **Temperature does not change capacity.** Changing temperature only affects next-token selection and cannot fit an oversized transcript.
+- **Cross-referencing rule:** If Claude must connect a detail in Section 2 with one in Section 9, **both sections must be in the same request**; changing temperature, switching to a faster mode, or raising `max_tokens` will not solve a capacity shortfall.
 
-## Reasoning Depth Is a Separate Setting From Model Choice
-
-Developers arriving at this material tend to assume there is one **dial** called "how good do you want it", and that the dial is the **model name**. There are **three settings**, they are **independent**, and **scenarios pull them apart** deliberately.
-
-The **model** decides the **capability tier**. **Thinking** decides whether the model **reasons visibly before answering**, and **adaptive thinking** lets the model judge how much of that a given request warrants. **Effort** controls how many tokens Claude spends when responding, trading **thoroughness against token efficiency** on a single model, and it is available on all supported models with no beta header.<sup>[4]</sup> **Fast mode** is different again: it buys up to **2.5 times higher** output **tokens per second** on supported Opus models at **premium pricing**.<sup>[5]</sup>
-
-Two of those are **quality dials**, one is a **speed dial**, and they are **priced differently**. That is the distinction a scenario tests.
-
-| Setting | Buys you | Costs you |
+| Setting | What It Changes | What It Cannot Change |
 |---|---|---|
-| A larger model | Capability on genuinely harder work | Money per token, and usually latency |
-| Thinking, or adaptive thinking | Reasoning before the answer, on work that needs it | Tokens the user never reads |
-| Effort | Control over how much of that reasoning happens | Thoroughness, when turned down |
-| Fast mode | Output tokens per second | Premium pricing, on supported models only |
+| **Temperature & sampling** | Which candidate token gets picked at each step | How much input text fits, or response cost |
+| **Context window** | How much text one request can hold and cross-reference | Whether wording is varied or consistent |
+| **`max_tokens`** | Maximum length of Claude's reply | How much input text fits |
+| **`effort`** | How many tokens Claude spends reasoning before answering | How much input text fits |
 
-There is a **practical trap sitting** under this, and it is mechanical rather than conceptual. **Toggling thinking modes invalidates prompt caching**.<sup>[6]</sup> A team that flips thinking on for a **subset of requests**, against a **large stable prefix** they had been paying to reuse, has quietly **given up the reuse**. That is the kind of interaction between two features that an interview never asks about and this exam does.
+- **Anti-pattern — capacity-versus-selection confusion:** Using a sampling setting (like temperature) to fix a size problem, or trimming input text to fix inconsistent wording.
 
-## Three Prompting Modes, Priced in Tokens
+## Thinking, Effort, and Speed Are Independent of Model Tier
 
-The last piece of **foundation** is the **cheapest technique** in the book, and it is **under-reached-for** because it **feels too simple** to be the answer.
+| Setting | What It Gives You | Cost / Scope |
+|---|---|---|
+| **Model tier** | Baseline intelligence and capability (e.g., Haiku vs. Sonnet vs. Opus) | Higher cost per token and usually slower replies on larger models |
+| **Thinking / adaptive thinking** | Step-by-step reasoning before answering (**adaptive thinking** lets Claude decide how much reasoning a prompt needs) | Extra output/thinking tokens the user may never read |
+| **Effort** | Per-request reasoning and response depth on a single model; works on all supported models with no beta header required<sup>[4]</sup> | Lower thoroughness if turned down; trades thoroughness for lower cost and faster replies |
+| **Fast mode** | Pure speed: up to **2.5× more output tokens per second** without changing intelligence or quality<sup>[5]</sup> | Premium pricing; only on supported Claude Opus models |
 
-**Zero-shot** describes the task and **supplies no examples**. **One-shot** supplies a **single worked example**. **Multi-shot** supplies **several**. Moving up that list **trades tokens for adherence**. A description states a rule and leaves its margins to interpretation; a worked instance shows one margin already decided. Where prose keeps producing the wrong capitalisation, or the wrong treatment of an awkward input, one decided case settles what another paragraph of instruction has not. The **cost recurs**, because the **examples ride along** with every request.<sup>[7]</sup>
+- **Caching trap:** Toggling thinking mode on and off across requests breaks **prompt caching**, silently losing cache hits on a shared prompt prefix.<sup>[6]</sup>
 
-The **scenario shape** to recognise: a team holds a **small set of labelled examples** demonstrating exactly the output they want, and the options offered are to **put them in the prompt**, to **store them in a database**, to **train a custom model**, or to **warn users away** from the hard cases. Those examples are already what the technique runs on. Putting them in the prompt is the **shortest route** from what the team holds to the output it wants, and nothing has to be built before anyone can try it.
+## Zero-Shot, One-Shot, and Multi-Shot Prompting
 
-**Reaching past the cheap mechanism** is the **anti-pattern**, and it will be **dressed as rigour**. Training a custom model on a handful of labelled cases is not more serious than showing the model those cases. It is the **same information**, spent through a far more **expensive channel**, with a **deployment** to maintain afterwards.
+- **Zero-shot:** Task instructions with **no examples**.
+- **One-shot:** Task instructions with **one worked example**.
+- **Multi-shot:** Task instructions with **several worked examples**.
+- Showing 2–3 input/output examples eliminates gray areas in rules like *"format dates cleanly"* or *"categorize support tickets"* (e.g., preventing inconsistent label capitalization), trading a few extra input tokens per request for higher consistency.<sup>[7]</sup>
+- **Exam rule:** When a team already has a small set of labelled examples, put them directly in the prompt (uses existing data, tests in minutes, requires no new infrastructure)—over distractors like storing them in a database, fine-tuning/training a custom model, or warning users not to submit tricky inputs.
+- **Anti-pattern — over-engineering past the simple fix:** Fine-tuning a custom model on a handful of examples sends the same examples through a slower, costlier process and leaves a custom deployment to maintain.
 
 ## How Wrong Answers Are Built on This Material
 
-Wrong answers here are **rarely absurd**. They describe **mechanisms that exist**, that work, and that a competent developer uses weekly. What makes one wrong is a **single assumption** underneath it, and on this material there are **three worth memorising**.
+Exam distractors pair real Claude features with the wrong problem:
 
-- A **generation setting offered against a capacity problem**. **Temperature, `max_tokens` and sampling** all act on how the **response is produced**. None of them changes how much **input a request can carry**. Whenever a scenario is about **material that does not fit**, every option naming a sampling parameter is **wrong on mechanism**, not on **degree**.
-- **Expected behaviour diagnosed as a defect**. **Run-to-run variation in wording**, with the **request unchanged**, is how **generation works**. An option that **confirms a bug**, **tickets** it, or **proposes pinning something** to eliminate it has **accepted a false premise**. The **corollary** matters too: an option that **explains the mechanism and stops** there has not answered a question that asked what to do.
-- A **heavier mechanism preferred** to the one the **material already fits**. **Training, retrieval infrastructure and separate applications** all turn up as answers to problems that a few **examples in the prompt would settle**. **Cost is the tell**. Ask what the **option needs built** before it can be **tried** at all.
+- **Generation settings for size problems:** `temperature`, `max_tokens`, and sampling control phrasing, never input capacity; reject them for prompt/document length issues.
+- **Sampling variation as a bug:** Differently worded replies to identical requests are normal generation—reject defect claims, bug tickets, 100% identical-run guarantees, or *why* explanations without app validation/handling.
+- **Heavy architecture over prompt examples:** Custom model training, databases, or extra services are distractors when worked prompt examples suffice (check what must be built before testing).
 
-The table below is the **compressed form**. **Match** on what the **scenario** is doing, not on the **industry** it is set in.
-
-| When the scenario says | The answer is usually | The trap is usually |
+| What the scenario describes | Usually the right answer | Common wrong trap |
 |---|---|---|
-| Identical requests return differently worded responses | Name sampling as the mechanism, then say how the application validates, retries or constrains | Confirming a bug in request construction, or blaming the model version |
-| A document is too long to process, or references across it are being lost | Capacity: fit it in one request, or split and carry state deliberately | A sampling parameter, a latency improvement, or a larger output cap |
-| A small set of labelled examples of the desired output already exists | Put them in the prompt as examples | Training a custom model, or storing them somewhere the model never reads |
-| Output quality is uneven on work that needs reasoning | Thinking or effort, chosen against what the tokens buy | A larger model offered as the only quality dial |
-| Response speed is the stated problem, and quality is fine | The speed mechanism, priced accordingly | Anything that changes what the model produces rather than how fast |
-| A stable prefix is being reused across many requests | Preserve the conditions the reuse depends on | Toggling a setting that silently invalidates it |
+| Identical requests vary in wording | Cite sampling; add validation, retries, or lower `temperature` | Filing a bug report or blaming an unpinned code deployment |
+| Document too long or sections don't connect | Capacity fix: one request, or split carrying context forward | Changing `temperature`, fast mode, or raising `max_tokens` |
+| Small set of labelled input/output examples exists | Put examples in prompt (one-shot / multi-shot) | Training a custom model or keeping examples outside the prompt |
+| Weak multi-step reasoning quality | Enable thinking or adjust `effort` | Jumping to the largest, most expensive model |
+| Great quality, slow responses | Fast mode, lower `effort`, or streaming | Changing model tier (alters output quality) |
+| Shared prompt prefix reused across calls | Keep request settings consistent for prompt caching | Toggling thinking on/off per request (breaks cache) |
 
-One habit is worth more than the table. When two options both **look reasonable**, ask which **mechanism** each one **acts** on, then check which **mechanism the scenario named**. On this material the wrong option is almost always operating on a **real mechanism** that the **scenario never mentioned**.
+**Decision rule:** Match the mechanism each option actually changes to the problem in the scenario.
 
 ## What to Remember
 
-- A **token is the unit** of **billing**, of the **window**, and of **reasoning spend**, worth roughly **3.5 English characters** in Claude. **Input, output and thinking** are all counted in it, at **different rates**.
-- Each **token is chosen by sampling**, so one **request run twice** can **return different text**, and that holds **even at temperature 0**. It is a **property of how generation works**, not a **defect** in how the request was built.
-- **Temperature selects; the window holds**. A **capacity problem never responds** to a **sampling parameter**, and **inconsistent wording** never responds to **trimming the input**.
-- The **context window is working memory, not storage**: it is **finite** and **recall degrades** as it fills, which Anthropic calls **context rot**. **Anything that must be cross-referenced** has to be in the **same request**.
-- **Model, thinking and effort** are **three independent settings**, not one **quality dial**. **Fast mode** is a **speed setting**, buying output tokens per second at **premium pricing** rather than capability.
-- **Toggling thinking modes invalidates prompt caching**, so a **per-request thinking decision** can **silently cancel the reuse** a large stable prefix was earning.
-- **Zero-shot, one-shot and multi-shot** trade **tokens for adherence**. When a team already **holds labelled examples** of the output they want, **showing the model those examples** is the **cheapest mechanism that fits**, and reaching past it is the **standard wrong answer**.
+- **Token:** Basic unit for billing, context window limits, and thinking spend (~3.5 English characters in Claude); input, output, and thinking tokens are all billed.
+- **Sampling:** Claude picks tokens probabilistically, so identical requests can vary even at **temperature** `0`—handle normal behavior with validation and retries, not bug tickets.
+- **Temperature selects; the context window holds.** Sampling never fits more input; trimming input never fixes inconsistent wording.
+- **Context window:** Working memory, not storage—recall drops as it fills (**context rot**); details Claude must connect belong in the same request.
+- **Model**, **thinking**, and **effort** are three independent quality/reasoning knobs; **fast mode** is strictly a speed knob (higher tokens/sec, premium pricing, same capability).
+- **Prompt caching:** Toggling thinking modes on and off between requests breaks caching for a shared prefix.
+- **Zero-shot**, **one-shot**, and **multi-shot** prompting trade extra tokens for rule-following; putting existing labelled examples in the prompt is faster and cheaper than custom training (classic exam trap).
 
 ## Endnotes for this chapter
 

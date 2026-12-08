@@ -1,46 +1,50 @@
 # Chapter 11: Four Mechanisms, Decided by What Must Execute
 
-**Summary**: *A capability arrives and four mechanisms are offered for it, and at least three of them would work. That is the difficulty. Any rule beginning "always prefer" has stopped reading the requirement, because what fits is settled by the thing being packaged and never by a ranking of the packages. Two questions decide nearly every case: whether the work has to reach a live system, and how many consumers there are. This chapter teaches those two, what each mechanism charges, and the loading rules that decide whether a package runs on somebody else's machine.*
+**Summary**: *Choosing among the four capability mechanisms depends on job requirements rather than a fixed ranking—any rule starting with "always prefer X" is wrong. Two questions settle nearly every case: whether the work must reach a live system, and how many consumers use it. This chapter covers both decision gates, each mechanism's tradeoffs, and the loading rules that determine whether a package runs on another machine.*
 
-## Four Proposals Arrive for One Capability, and None of Them Is Absurd
+## Four Capability Mechanisms
 
-The **month-end reconciliation write-up** has to come out the way the **finance team produces** it. **Fixed section order**. **Wording nobody improvises**. A checklist run before it goes anywhere.
+Four mechanisms can add a capability; fit depends on two properties of the capability itself rather than a fixed ranking:
+- **Built-in tool:** An Anthropic-shipped tool.
+- **Custom tool:** A tool defined inside your application.
+- **Skill:** A reusable package of procedural instructions.
+- **Protocol server:** A standalone server shared across multiple teams or applications.
 
-**Four proposals reach** the meeting. Reach for a **built-in tool**, since Anthropic already ships one that runs code. Define a **custom tool** in the application, since that is where every other capability lives. Package the whole procedure as a **Skill**. Stand up a **protocol server**, since **two other teams** will want this by spring.
+## The Execution Question Comes First
 
-Every one of those is **real engineering**, and somebody **shipped** each of them this quarter. Elimination by **obvious nonsense** returns nothing here. All four **survive a first read**, which is exactly why the material is worth a chapter.
+Ask the **execution question** first: must the capability reach a system that holds live state and authenticates callers, or is it purely knowledge about how work gets done?
 
-What separates them is **fit**, and fit is decided by two **properties of the capability**. Neither property is a property of the mechanisms at all.
+- **Knowledge only → Use a Skill:** Covers section orders, templates, house conventions, review checklists, and details people forget, with no external calls. A **Skill** is a directory containing `SKILL.md` (**YAML frontmatter** plus instruction body) alongside any templates and scripts the procedure needs.<sup>[1]</sup>
+- **Live access → Needs execution:** Covers mutable state (e.g., a current balance), caller-restricted records, and database writes.
 
-## The Execution Question Comes First, Because It Removes Two Options at Once
+Avoid two opposite mistakes:
+- **Skill for live access:** Fails because prose cannot make requests, and written descriptions drift out of sync with real endpoints unnoticed.
+- **Protocol server for static instructions:** Adds a network hop without adding capability.
 
-Ask it before you compare anything. The **execution question**: does this capability have to **reach a system** that holds **live state** and **authenticates its callers**, or is it **knowledge** about how work gets done?
+**Bundled scripts nuance:** A Skill can bundle executable scripts that the runtime runs<sup>[1]</sup>, but this does not grant external system access. Through the API, a Skill runs inside the sandboxed **code execution container** with no network access and no runtime package installation<sup>[1]</sup>—bundled scripts are for deterministic local work (e.g., formatting a CSV, checking section headers), not production system access.
 
-**Procedure** is the second kind. A section order, a template, a house convention, a review checklist, the three things humans always forget. **None of it calls anything**. It is **expertise written down**, and the mechanism built to carry expertise written down is a **Skill**: a directory holding a **`SKILL.md` file** with **YAML frontmatter**, a body of instructions, and whatever **templates and scripts** the procedure needs beside it.<sup>[1]</sup>
+## Built-in Tools: Server vs. Client Execution
 
-**Live access** is the first kind. A balance that changed this morning, a record only certain callers may read, a write that has to land. **Prose describing an endpoint** cannot **make a request** to it, and prose describing an endpoint **drifts from the endpoint** with nothing in the system able to notice. The **procedure served over a protocol** is the **mirrored error**, and it is the more seductive one: standing a server in front of static instructions buys a **network hop** and no capability the instructions did not already have.
+Check existing built-in tools before writing custom definitions. Built-ins split by where code executes:
+- **Server tools:** Web search, web fetch, code execution, and tool search run on Anthropic's infrastructure; both call and result arrive in the response, with no handler executed in your application.<sup>[2]</sup>
+- **Client-executed built-ins:** Bash and the text editor provide schemas Anthropic publishes and trains Claude on, while your application executes the operation and returns the result.<sup>[2]</sup>
 
-One nuance keeps the rule honest rather than breaking it. A Skill may **bundle executable scripts**, and the runtime does run them.<sup>[1]</sup> What that does not buy is **reach**. Through the API a Skill runs inside the **code execution container**, sandboxed, with **no network access** and **no runtime package installation**<sup>[1]</sup>, so a bundled script is **deterministic local work** rather than a route to a production system.
+**Ownership tradeoff:** Chapter 9 places validation, approval gates, and audit records at tool dispatch; for server-executed tools, no dispatch happens on a machine you control. Built-ins fit generic capabilities without strict governance and are wrong whenever a human must answer for what ran.
 
-## A Built-in Tool Is Capability Anthropic Already Operates
+**Anti-pattern:** Wrapping a built-in tool inside one application to make it shareable fails because other teams can reach neither the wrapper nor why it was written.
 
-Once something has to execute, **three mechanisms are left**, and the **cheapest definition** is always the one you never write. Check what **already exists** first.
+## Consumer Count: Custom Tool vs. Protocol Server
 
-Built-in does not mean one thing, and the split matters more than the label. **Tools differ by where the code runs**. **Server tools**, among them web search, web fetch, code execution and tool search, **run on Anthropic's infrastructure**: the call and its result both arrive in the response, and **no handler** in the application executes anything.<sup>[2]</sup> Other built-ins, **bash and the text editor** among them, come with a **schema Anthropic publishes** and trains Claude against, while the **application still runs** the operation and returns the result.<sup>[2]</sup>
+Once execution is required (and no built-in fits), count the consumers:
 
-So a built-in **buys a definition** and sometimes an implementation. What it costs you is **ownership**. Chapter 9 put validation, the approval gate and the audit record at dispatch, and for a **server-executed tool** there is **no dispatch** on a machine you control. That is the tradeoff worth carrying into a scenario: a built-in is right where the capability is **generic** and the **governance** is not the point, and wrong the moment a **human has to answer** for what ran.
+- **One application → Custom tool:** Use for a focused operation with a known input contract. In the Agent SDK, a **custom tool** has four parts: name, description, input schema, and handler. The server carrying a custom tool runs inside your application rather than as its own process<sup>[3]</sup>—no separate deployment, transport decision, or second component to version.
+- **Several applications on independent release schedules → Protocol server:** Covered in Chapter 10. You pay its operational overhead regardless of reuse: a process to deploy, a transport to pick, and an interface held steady while callers evolve.
 
-**Wrapping a built-in to make it shareable** is an **anti-pattern** with a specific failure. The wrapper **lives inside one application**, so other teams reach neither the wrapper nor the reason it was written.
-
-## The Consumer Count Decides Between a Private Function and a Protocol
-
-**Two mechanisms remain**, they do the same thing, and the **question separating** them is **not technical**. **Count the applications**.
-
-**One application**, a **narrow operation**, an **input contract** you already know: that is a **custom tool**, defined where the application lives. In the **Agent SDK** it is **four parts**, a name, a description, an input schema and the handler that runs, and the server carrying it **runs inside your application** rather than as its own process.<sup>[3]</sup> There is **no deployment**, **no transport** decision, **no second thing** to version.
-
-**Several applications**, released on **schedules none of them share**: that is a **protocol server**, and chapter 10 covered what one exposes and where it runs. What belongs here is the arithmetic. A server is **machinery for reuse**, and the machinery **gets paid** for whether or not anybody reuses it: a process to deploy, a transport to pick, an interface to hold still while its callers move. Buy that for **one consumer** and the **bill arrives** with nothing on the other side of it.
-
-Run the arithmetic in the other direction and **two comfortable answers** stop working. The **copied implementation** puts the operation inside each **team's application**, which **reads as independence** and **produces divergence**: every team now **owns a variant**, and the next change to the underlying system happens in as many **repositories as there are teams**. A **shared library** looks better and **moves the same cost** by a step, because every consumer **still integrates** it and every consumer still has to upgrade before the fix reaches anybody.
+Avoid two consumer-count traps:
+- **Protocol server for a single consumer:** Pays full deployment, transport, and interface-stability overhead with zero reuse.
+- **Avoiding a protocol server across multiple teams:**
+  - *Copying into each application* causes divergence; underlying changes must happen across every repository.
+  - *A shared library* shifts the same cost: every consumer must still integrate and upgrade before a fix reaches anyone.
 
 | What the capability needs | Who needs it | What fits | What you are signing up for |
 |---|---|---|---|
@@ -49,27 +53,35 @@ Run the arithmetic in the other direction and **two comfortable answers** stop w
 | A private operation with a known input contract | One application | A custom tool | Nothing shared; a second consumer means doing this again |
 | Live, authenticated access with its own release cycle | Several applications, several teams | A protocol server | A deployment, a transport, and an interface that outlives its first caller |
 
-Read the rightmost column as the price list. Most wrong answers in this material are correct choices from the wrong row, and the cue that tells you which row a scenario sits in is always stated in the scenario.
+**Exam rule:** Read the rightmost column as the price list. Wrong answers are typically valid choices picked from the wrong row; use the scenario's execution and consumer-count clues to identify the right row.
 
-## A Skill Costs About a Hundred Tokens Until Somebody Needs It
+## Skill Progressive Disclosure
 
-The reason a **long procedure** belongs in a Skill rather than in the **instructions every session** already carries is **arithmetic** too, and it is the arithmetic of **progressive disclosure**.
+Skills avoid always-on context bloat via **progressive disclosure**:
+- **Startup:** A Skill's name and description sit in the system prompt at ~100 tokens each.
+- **Match:** The `SKILL.md` body loads into context only when a request matches that description, staying under 5,000 tokens.
+- **References:** Bundled reference files cost nothing until Claude reads them.
+- **Scripts:** Bundled scripts contribute only their output rather than their source code.<sup>[1]</sup>
 
-Loading happens in stages. A Skill's **name and description** sit in the **system prompt** from startup, at roughly a **hundred tokens** each. The body of `SKILL.md` reaches context only when a **request matches that description**, and stays under **five thousand tokens**. **Bundled reference files** cost **nothing** until something reads them, and bundled scripts contribute **only their output** rather than their source.<sup>[1]</sup> Because the agent never has to read a whole Skill to use part of it, what a Skill can carry is **effectively unbounded**.<sup>[4]</sup>
+Because the agent never has to read an entire Skill to use part of it, total Skill material is effectively unbounded.<sup>[4]</sup> By contrast, an always-on procedure in a project instruction file or system prompt is paid for on every request, including unrelated ones; Claude Code documents the same contrast—a Skill body loads only when used, so long reference material costs almost nothing until needed.<sup>[5]</sup>
 
-Set that against the alternative and the shape of the **wrong answer** appears. The **always-on procedure**, written into a **project instruction file** or a system prompt, is **paid for on every request** including the overwhelming majority that have nothing to do with it. Claude Code documents the same contrast directly: a skill body **loads only when used**, so long reference material **costs almost nothing** until somebody needs it.<sup>[5]</sup>
+**Critical field (`description`):** Functions as the matching criterion, not just documentation—it must state both *what* the Skill does and *when* to reach for it.<sup>[1]</sup>
+- Works: `"Prepares month-end finance reconciliation reports using the standard checklist"`
+- Fails: `"Finance helper"`
 
-Which puts unusual weight on one field. The **description is not documentation**, it is the **matching criterion**, and it has to say what the **Skill** does *and* when to **reach** for it.<sup>[1]</sup> A **vague description** does not degrade gracefully. It simply **never loads**, in every runtime equally, and the failure looks like a Skill that was **never installed**.
+A vague description fails silently across every runtime equally: it simply never loads, looking identical to a Skill that was never installed.
 
-## One File, Several Runtimes, and Discovery Changes in Each
+## Skill Discovery Across Runtimes
 
-The same **`SKILL.md`** runs in the **interactive terminal**, through the **API**, and under the **SDK**. What changes across the three is how the **runtime finds** it and what it is **allowed to touch**, so "runs everywhere" is something you design for.
+The same `SKILL.md` file runs in the terminal, API, and SDK, but each runtime discovers it differently and enforces different execution boundaries:
 
-In Claude Code, **Skills are files**: personal ones in **`~/.claude/skills/`**, project ones in **`.claude/skills/`**, with enterprise definitions **overriding personal** and **personal overriding project**.<sup>[5]</sup> The **SDK discovers** the same **filesystem locations** through its setting sources and takes a **`skills` option** naming which of them a session may invoke.<sup>[6]</sup> Through the API a custom Skill is **uploaded to the workspace** instead, addressed by identifier alongside the code execution tool, and production requests **pin a version** so an update to the Skill cannot quietly change deployed behaviour.<sup>[7]</sup>
+- **Claude Code:** Uses filesystem files—personal Skills in `~/.claude/skills/` and project Skills in `.claude/skills/`—with precedence enterprise > personal > project.<sup>[5]</sup>
+- **SDK:** Reads the same filesystem locations via setting sources and takes a `skills` option specifying which Skills a session may invoke.<sup>[6]</sup>
+- **API:** Requires uploading the custom Skill to the workspace and referencing its ID alongside the code execution tool; pin a version in production so updates cannot silently alter deployed behavior.<sup>[7]</sup>
 
-That last difference generalises. The **file ports**; the **distribution does not**. **Custom Skills do not sync** between surfaces on their own, and a Skill wanted on three surfaces is managed on three surfaces.<sup>[1]</sup>
+Custom Skills are portable as files but do not auto-sync between surfaces—a Skill used on all three must be managed on all three.<sup>[1]</sup>
 
-Then there is the failure everybody meets once. A **packaged workflow installs cleanly** on every machine in the team and **runs on exactly one**, because **installation copies files** while **execution resolves** what those files point at. The **author's-machine assumption** is the named form, it is invisible to the author by construction, and it has three **usual shapes**.
+Packages also fail under the **author's-machine assumption**: installation only copies files, whereas execution resolves referenced paths (e.g., `/Users/alex/scripts/check.sh`), local CLI tools, and environment variables:
 
 | What the author's machine supplied | Why the install still succeeded | What the package should have carried |
 |---|---|---|
@@ -77,42 +89,46 @@ Then there is the failure everybody meets once. A **packaged workflow installs c
 | A tool or command available in the local shell | Nothing in the package declares a shell dependency | Steps confined to what the runtime guarantees, or the dependency stated |
 | An environment variable set months ago | The variable is read at the step that needs it, not at install | Required packages and variables named in the body |
 
-Two more constraints belong on the same list. A Skill referring to protocol tools **names them fully**, **server prefix** included, or the **lookup misses** when several servers are connected.<sup>[8]</sup> And a **subagent starts clean** rather than **inheriting** what its parent had loaded, so a Skill the parent depended on is **listed for the subagent** explicitly.
+Two additional portability constraints apply:
+- **Full tool names:** Reference protocol tools with their server prefix included, or lookup fails when multiple servers are connected.<sup>[8]</sup>
+- **Subagent isolation:** Subagents start clean and inherit no parent Skills; list every required Skill explicitly on the subagent.
 
-Packaging sits on top of all of this rather than beside it. A **plugin bundles Skills**, agents, hooks and protocol servers into one versioned, **installable unit**<sup>[9]</sup>, which is how a chosen set travels to a team. It is **distribution machinery**, **not a fifth answer** to the execution question, and a **guardrail** the author relied on locally travels only if the **bundle actually contains** it.
+A **plugin** bundles Skills, agents, hooks, and protocol servers into one versioned, installable unit for team distribution.<sup>[9]</sup> It is distribution machinery—not an execution mechanism—so any local guardrail omitted from the bundle will not reach consumers.
 
 ## How Wrong Answers Are Built on This Material
 
-Wrong answers here **name mechanisms that work**. Every one of them is **somebody's shipped architecture**, which is why they read as reasonable and why **four assumptions** are worth memorising instead.
+Wrong answers typically describe real production patterns that violate the scenario's constraints via four flawed assumptions:
 
-- A **universal preference stated as a rule**. "**Prefer a Skill** for anything procedural." "**Standardise on servers**." A **statement that holds** names something true of the **work being packaged**; a **statement that fails crowns one mechanism** regardless of what the requirement said. **Cost claims** are the common disguise, since a claim that **one mechanism is always cheaper** has **priced nothing** in the scenario.
-- **Instructions offered where execution was required**. Documentation of an API, a procedure describing the query to run, a **Skill standing in for a call**. Ask what the option would **actually invoke**. A **package that reaches nothing** cannot **substitute for a capability** that must **reach something**, and it **drifts from the system** it describes with **nothing able to detect** the drift.
-- **Reuse machinery bought for one consumer**, or **per-consumer copies bought for many**. The same **misread in both directions**. A **private function** does not need a deployment; **four teams** do not need **four implementations**, and a **shared library keeps the coupling** by making every consumer **integrate and upgrade**.
-- A **recurring cost accepted for an occasional need**. A **long procedure** loaded on **every request**, or a **nightly copy** of data standing in for **live access**. Both **trade** something the requirement asked for, **freshness or context**, against **convenience**.
+- **Universal preference stated as a rule:** Crowning one mechanism regardless of requirements (e.g., "Prefer a Skill for anything procedural", "Standardize on servers", or claiming an option is "always cheaper" without weighing trade-offs).
+- **Instructions offered where execution is required:** Substituting API docs, written query procedures, or a Skill for a live call; non-executing packages cannot reach external systems, and written instructions drift out of sync silently.
+- **Shared infrastructure for one consumer, or separate copies for many:** Deploying a dedicated server for one private function, or duplicating implementations across four teams (even a shared code library tightly couples consumers who must all integrate and upgrade it).
+- **Recurring cost accepted for an occasional need:** Loading long procedures on every request (wasting context window space) or using a nightly data copy instead of live access (sacrificing data freshness).
 
 | When the scenario says | The answer is usually | The trap is usually |
 |---|---|---|
-| A documented internal procedure with templates, conventions and a checklist, and nothing to call | A Skill, loaded when a request matches its description | A schema, which names fields and validates them but carries no conventions |
-| Several applications on different teams need one live system, released independently | One protocol server, connected by each application | The same integration repeated per application, or documentation of the endpoints |
-| One application, one narrow operation, an input contract already known | A custom tool where that application lives | Server overhead bought for reuse that never happens |
-| The capability is generic and Anthropic already runs it | The built-in, taken as it comes | A private reimplementation, or a wrapper nobody else can reach |
-| A capability must be usable independently by teams that do not share a codebase | One maintained artifact many consumers invoke | Copying it per team, or a library every consumer must upgrade |
-| The procedure must be absent from unrelated requests | On-demand loading, paid for at the description | Always-on instructions, paid for on every request |
-| A packaged workflow installs everywhere and runs only for its author | Environment assumptions removed from the package | Treating a clean install as evidence the package works |
+| A documented internal procedure with templates, conventions, and a checklist, and nothing to call | A Skill, loaded when a request matches its description | A schema, which names and validates fields but carries no conventions |
+| Several applications on different teams need one live system, released independently | One protocol server that each application connects to | Repeating the same integration per application, or documenting the endpoints |
+| One application, one narrow operation, and an input contract that is already known | A custom tool defined where that application lives | Server overhead paid for reuse that never happens |
+| The capability is generic and Anthropic already runs it | The built-in tool, used as-is | A private reimplementation, or a wrapper nobody else can reach |
+| A capability must be usable independently by teams that do not share a codebase | One maintained artifact that many consumers invoke | Copying it per team, or shipping a library every consumer must upgrade |
+| The procedure must stay out of unrelated requests | On-demand loading, paying only for the description | Always-on instructions, paid for on every request |
+| A packaged workflow installs everywhere and runs only for its author | Removing environment assumptions from the package | Treating a clean install as proof that the package works |
 
-One habit transfers past the table. Before comparing options, answer the **two questions** from the **scenario's own words**: what has to **execute**, and how many **consumers** were named. An option that would be correct under a **different answer** to either question is the one **placed there to catch** you.
+Before comparing options, answer two questions using only the scenario's wording—any option requiring a different answer is a trap:
+- What has to execute?
+- How many consumers were named?
 
 ## What to Remember
 
-- What **fits is settled by the capability**, never by a **ranking of mechanisms**. Any claim that **one mechanism always wins**, on cost or on anything else, has **ignored the requirement** it was asked about.
-- The **execution question sorts first**: does the capability **reach a live, authenticated system**, or is it **knowledge** about how work is done? Procedure with **templates, conventions and checklists** is what a **Skill packages**.
-- **Consumer count sorts second**. **One application** with a **known input contract** gets a **custom tool defined** in that application; **several applications** on **independent release cycles** get a **protocol server**, which is **reuse machinery you pay** for whether or not the reuse happens.
-- A built-in is **capability Anthropic already ships**, split by where code runs: **server tools execute** on **Anthropic's infrastructure** with **no handler** in your application, while **bash and the text editor** carry **Anthropic's schema** and still **execute locally**. What you give up is **governance at dispatch**.
-- **Skills load in stages**: **name and description** always, at about a **hundred tokens** each; the body only on a **description match**, under **five thousand tokens**; **bundled files and scripts** cost **nothing** until **read or run**. That is why a **long procedure** belongs in a Skill rather than in **always-on instructions**.
-- The **description is the matching criterion**, not documentation. It states what the **Skill does and when to use** it, and a **vague one never loads** in any runtime.
-- One **`SKILL.md` runs across surfaces**, but **discovery differs**: **filesystem directories** in Claude Code and the SDK, an **uploaded workspace Skill** on the API with a **pinned version** in production. **Custom Skills do not sync** between surfaces on their own.
-- A **clean install proves nothing** about execution. **Absolute paths**, **local commands** and **environment variables** baked into a package **install everywhere** and **run only for the author**, and **subagents inherit no Skills** from a parent.
-- A **plugin bundles Skills**, agents, hooks and servers into one **versioned installable unit**, which **distributes a choice already made** rather than making one. A **guardrail left out of that bundle** reaches nobody.
+- **Capability decides fit:** Match the capability to the requirement rather than ranking mechanisms; "always cheaper" or universal-winner claims ignore scenario trade-offs.
+- **Execution sorts first:** Distinguish live, authenticated system calls from procedural knowledge; procedures with templates, conventions, and checklists belong in a **Skill**.
+- **Consumer count sorts second:** One application with a known input contract takes an in-app **custom tool**; multiple applications on independent release cycles take a **protocol server** (which incurs shared infrastructure overhead whether reuse happens or not).
+- **Built-in tools** split by execution location: **server tools** run on Anthropic's infrastructure with no application handler, whereas `bash` and the text editor use Anthropic's schemas but execute locally—trading away dispatch governance.
+- **Skills load in stages:** `name` and `description` always load (~100 tokens each), the body loads only on a description match (<5,000 tokens), and bundled files/scripts cost nothing until read or run—keeping long procedures out of always-on instructions.
+- The **description** is the matching criterion, not documentation: it states what the Skill does and when to use it; vague descriptions never load in any runtime.
+- One `SKILL.md` works across surfaces, but **discovery** differs: Claude Code and the SDK use filesystem directories, while the API uses an uploaded workspace Skill (pin versions in production); custom Skills do not auto-sync between surfaces.
+- Clean installation does not prove execution: hardcoded absolute paths, local commands, and pre-set environment variables (**author's-machine assumption**) break portability, and subagents inherit no parent Skills.
+- A **plugin** packages Skills, agents, hooks, and servers into one versioned, installable unit to distribute a chosen design; any guardrail omitted from the bundle reaches nobody.
 
 ## Endnotes for this chapter
 

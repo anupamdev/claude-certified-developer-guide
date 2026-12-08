@@ -2,56 +2,56 @@
 
 ## Software Wrote This
 
-A language model wrote this book. Every chapter, every table, every sentence.
+A language model wrote this book—every chapter, every table, and every sentence.
 
-That belongs at the front rather than in a note at the back, because it changes what you should do with what follows. **Check things.** Every claim taken from Anthropic's documentation carries a numbered reference to the page it came from, and those references exist so you can open them, not so a paragraph looks well dressed. A book written by software that asks to be believed is asking for something it has not earned.
+That belongs at the front rather than in a note at the back because it changes how you should use what follows. Check the sources. Every claim taken from Anthropic's documentation includes a numbered reference to the page it came from. Those references are there so you can open and verify them, not for decoration. A book written by software has to earn your trust through its sources.
 
-What software turns out to be good at is the job this book needed done: reading a large body of documentation closely, holding all of it at once, and noticing where two pages say different things. There are places in here where they do. Where that happened, this book says so and names which page it followed, rather than picking the tidier one and moving on.
+What software is good at is the main job this book needed done: reading a large body of documentation closely, keeping all of it in view at once, and noticing where two pages disagree. There are places in this book where pages conflict. Wherever that happens, the book points out the disagreement and states which page it followed instead of quietly choosing the cleaner one.
 
-What software is bad at is knowing the edge of what it knows. That is what the references are for, and it is why one instruction outranked every other rule this book was written under: **no invented specifics**. No company, no customer, no incident, no benchmark, no measurement that is not in a source you can go and read. Where a scenario appears it is openly hypothetical, and where a figure appears it came from somewhere named.
+What software is bad at is knowing the limits of what it knows. That is why the references matter, and why one rule overruled every other rule during writing: no invented specifics. There are no made-up companies, customers, incidents, benchmarks, or measurements that do not come from a source you can go and read. Whenever a scenario appears, it is clearly hypothetical, and whenever a figure appears, it comes from a named source.
 
 ## Who This Is For
 
-You have the exam booked, or you are deciding whether to book it. That is the only reader considered here, and it settled every argument about what to include.
+You have the exam booked, or you are deciding whether to book it. That is the only reader this book was written for, and that focus settled every choice about what to include.
 
-The exam is **53 items in 120 minutes**, multiple choice and multiple response, each item telling you how many answers to select. It is scored 100 to 1,000 and **720 passes**. Behind it sits a published blueprint of **8 domains and 25 skills**, with a weight given for each skill rather than only for each domain, which is finer detail than most certifications hand out. This book is organised around that blueprint and the back matter maps every skill to the chapter that owns it.
+The exam has 53 items in 120 minutes, using multiple-choice and multiple-response questions, and each item tells you how many answers to select. Scores run from 100 to 1,000, and 720 passes. The exam is based on a published blueprint of 8 domains and 25 skills, with a weight listed for each individual skill rather than only for each domain—more detail than most certifications share. This book is organized around that blueprint, and the back matter maps every skill to the chapter that covers it.
 
-One rule governed the writing. Every paragraph had to **earn its place against something the exam tests**. Not against being interesting, not against being complete, not against sounding thorough. A passage that would not help you answer something you would otherwise miss is not in here.
+One rule guided every section: every paragraph had to earn its place by helping you answer something the exam tests. Nothing was kept just for being interesting, complete, or thorough. If a passage would not help you answer a question you would otherwise miss, it was left out.
 
-There is good writing on building with these models and almost none of it is arranged around what you will be asked. This is not a survey. It is roughly **72,000 words** aimed at 25 named skills, which is a weekend to read and an evening to skim again. The length is a decision, not an accident: **a book you finish beats a book you admire**, and the ground is wide enough that a complete treatment would never be read by the person who most needs it.
+There is good writing on building with these models, but almost none of it is organized around what the exam asks. This book is not a general survey. It is roughly 72,000 words aimed at 25 named skills—about a weekend to read and an evening to review. That length is deliberate: a shorter book you actually finish helps more than an exhaustive one you never get through, and the topic is too broad for a complete reference to be practical for someone preparing for an exam.
 
 ## What the Exam Is Actually Like
 
-Two properties of this exam shape the whole book, and both are worth knowing before chapter 1.
+Two facts about this exam shape the entire book, and both are worth knowing before Chapter 1.
 
-**Nearly every wrong answer is a mechanism that works.** Options are not built from nonsense. They are built from real features used one step out of place: a Skill where a server was needed, a context file where a hook was needed, a retry where the failure was permanent. So knowing that a mechanism exists is worth very little here, and knowing what it is for is worth almost everything.
+First, nearly every wrong answer describes a real feature that works—just used in the wrong place. Exam options are not filled with obvious nonsense. They are built from valid features applied one step out of place: a Skill where a server was needed, a context file where a hook was needed, or a retry where the failure was permanent. Knowing that a feature exists helps very little on this exam; knowing what problem it is meant to solve is almost everything.
 
-**A third of it is not about Claude.** Domain 2 alone is **33.1%** and it covers REST semantics, versioning, review discipline and application boundaries. Domain 4, which covers evaluation, testing and debugging, is **2.6%**. That is a thirteen-fold spread, and a reader who budgets study time by how interesting a topic is will spend their evenings in the wrong place. The coverage map at the back prints every weight so you can spend them deliberately.
+Second, about a third of the exam is not about Claude. Domain 2 alone is 33.1% and covers REST semantics, versioning, code review discipline, and application boundaries. Domain 4, which covers evaluation, testing, and debugging, is 2.6%. That is a thirteen-fold spread. If you budget your study time by how interesting a topic sounds, you will spend your evenings on the wrong material. The coverage map at the back lists every weight so you can allocate your time deliberately.
 
 ## How a Chapter Is Built
 
-Every chapter has the same parts in the same order, so you can drop into one you have not read.
+Every chapter uses the same parts in the same order, so you can jump straight into any chapter you have not read yet.
 
-An **italic summary**. What decision the chapter settles, and what getting it wrong costs.
+An italic summary states which decision the chapter settles and what getting it wrong costs.
 
-**Sections whose headers state their point.** No teasers. A header that means nothing until you have read the section under it is dead weight in a book somebody revises from, and if you find one it is a defect.
+Sections have headers that state their main point directly, with no teaser titles. A header that tells you nothing until you read the text underneath slows down revision; if you find one here, consider it a defect.
 
-**Tables wherever the material is parallel.** A table does in forty words what prose needs four hundred for, and there is a lot of ground here.
+Tables appear wherever material can be compared side by side. A table covers in forty words what prose takes four hundred to explain, and this exam covers a lot of ground.
 
-**Named failure shapes, in bold.** These carry more than they look. Wrong answers are built out of plausible mistakes, and a mistake you can name is one you can spot in an option list you have never seen.
+Named **failure shapes** are marked in bold throughout the chapters. Wrong answers are built from plausible mistakes, and a mistake you can name is much easier to spot in a list of options you have never seen before.
 
-A section called **How Wrong Answers Are Built on This Material**. Families of assumption that wrong answers rest on, then a table: what the scenario says, what the answer usually is, what the trap usually is. Those rows are written as **cues rather than cases**, so they still fire on a scenario set in an industry this book never mentions.
+A section called "How Wrong Answers Are Built on This Material" explains the flawed assumptions behind common wrong answers, followed by a table mapping what the scenario says, what the right answer usually is, and what the trap usually is. Those rows are written as general **cues** rather than specific case studies, so they still apply when a question is set in an industry this book never mentions.
 
-A closing list called **What to Remember**. Marked densely, and written so every line stands up with the chapter shut, because that is the one condition under which anybody reads such a list.
+A closing list called "What to Remember" gives a dense summary written so every line stands on its own without reopening the chapter, because that is how people actually use a review list.
 
 ## How to Read It
 
-**With time**, read in order. The chapters follow the sequence you meet the decisions in when you build something, so each leans on the last.
+If you have time, read the chapters in order. They follow the same sequence of decisions you face when building a system, so each chapter builds on the last.
 
-**Without time**, read the closing lists first, all twenty-three, then read the chapters behind any line you could not defend on your own. The book was built to survive being used that way.
+If you are short on time, read all twenty-three closing lists first, then read the chapters behind any line you could not explain and defend on your own. The book was designed to work that way.
 
-**Chasing one weakness**, go to the coverage map, find the skill, and read the chapter that owns it.
+If you are targeting one weak area, look up the skill in the coverage map and read the chapter that owns it.
 
-One honest caveat. **Anthropic's documentation moves.** Numbers change, features ship, pages get reorganised. Everything cited here was read on the dates in the references and some of it will have changed by the time you read this. The reasoning outlives the figures, which is why the reasoning is where the pages went. When a number matters to your answer, follow the link.
+One honest caveat: Anthropic's documentation changes. Numbers change, features ship, and pages get reorganized. Everything cited here was read on the dates listed in the references, and some details will have changed by the time you read this. Reasoning lasts longer than specific numbers, which is why most of these pages focus on reasoning. When an exact number matters for your answer, follow the reference link to check the current page.
 
-Now go and be wrong cheaply, here, rather than expensively, in an exam room.
+Use this book to make your mistakes here—where they cost nothing—instead of in the exam room.

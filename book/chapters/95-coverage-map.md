@@ -1,10 +1,8 @@
 # Coverage Map
 
-**Summary:** *Every skill on the published blueprint, its weight, and the chapter that
-owns it. Use this to find the chapter behind a weakness rather than reading in order. The
-weights are the blueprint's own and they are published per skill rather than per domain,
-which is finer than most exams give you. Spend an evening looking at them before you
-decide where the rest of your evenings go.*
+**Summary:** *This map lists every skill on the published exam blueprint, its weight, and the chapter that covers it. Use it to find any weak area instead of reading the book straight through in order.*
+
+*Unlike most exams, these weights come straight from the blueprint by individual skill rather than just by domain. Take an evening to review these numbers before deciding how to spend your study time.*
 
 ## Domain 1: Agents and Workflows
 
@@ -73,9 +71,9 @@ decide where the rest of your evenings go.*
 
 ## Where the Weight Is
 
-Reading order follows the order you meet the decisions, not the blueprint, so a domain is
-spread across the book rather than gathered into one place. If you are rationing time,
-these are the numbers that should drive it. Domain 2 is worth thirteen of Domain 4.
+The chapters follow the order of real engineering decisions, not the order of the exam blueprint. Because of this, each domain spans multiple chapters instead of sitting in one place.
+
+If you are short on study time, let these percentages guide your schedule. For example, Domain 2 (33.1%) carries roughly thirteen times the weight of Domain 4 (2.6%).
 
 | Domain | Weight | Chapters covering it |
 |---|---|---|
@@ -90,8 +88,7 @@ these are the numbers that should drive it. Domain 2 is worth thirteen of Domain
 
 ## Every Chapter, in Order, With What It Owns
 
-The other direction, for when you know which chapter you are in and want to know what it
-is answerable for.
+This table flips the view around. Use it when you are reading a chapter and want to see which exam skills it covers.
 
 | Ch | Title | Skills | Exam weight |
 |---|---|---|---|
@@ -119,5 +116,4 @@ is answerable for.
 | 22 | One Credential: What It Reaches, and for How Long | 7.4 | 1.6% |
 | 23 | Deploy Is a Phase Boundary, Not the End | 2.2 | 2.8% |
 
-Total skills: **25**, every one owned by exactly one chapter. The weights sum to **100.0%**.
-
+Total skills: 25, with each skill covered by a single chapter. The weights add up to 100.0%.

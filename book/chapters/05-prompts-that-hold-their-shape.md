@@ -1,22 +1,20 @@
 # Chapter 5: Instruction Placement Is a Trust Decision
 
-**Summary**: *One sentence, written once, put in two different places, produces two systems that fail differently. That is the whole chapter. Where text sits decides how long it applies, how many copies exist, and whether a stranger who supplied a document can edit your rules by writing a line into it. Placement comes first. Clarity, examples, output constraints and the loop that improves them all sit on top of a sort you either did or skipped.*
+**Summary**: Prompt placement determines how long a rule lasts, how many copies exist, and whether supplied documents can override your rules. Sorting text into the right structural slots comes before writing clear instructions, adding examples, setting output constraints, and running an iteration loop.
 
-## The Same Sentence in Two Places Is Two Different Systems
+## Same Sentence, Two Different Systems
 
-Two prompts. Both carry the sentence *return one label from the fixed set and nothing else*, **spelled identically**.
+Placing the same rule (*return one label from the fixed set and nothing else*) in different slots creates two different systems:
+- **Top-level `system` field:** Written once; provides a single source of truth across every current and future request.
+- **End of user turn:** Assembled per code path, creating copies that drift out of sync and placing your rules next to text written by someone else.
 
-In the first it sits in the **top-level `system` field**, **written once**, applying to every request the service will ever make including the ones **nobody has written yet**.
+Use the **placement sort** on every piece of prompt text:
+- **How long does this text apply?** Lifetime decides write-once vs. per-request placement.
+- **Who could have written it?** Authorship decides whether text is allowed to give instructions.
 
-In the second it was **appended to the user turn**, under the ticket text, because that is where somebody was working when they thought of it. It now travels inside a string the turn-building code assembles. There are as many **copies as code paths**, and **copies drift**.
+## Three Destinations for Prompt Text
 
-Same words. Same model. Same ticket. The second system has **no single place** where its rules live, and it seats them in the channel carrying **text somebody else wrote**.
-
-Sort every piece of text in a prompt by **two questions** and call the result the **placement sort**. How **long** does this text apply for. Who could have **written** it. **Lifetime decides** whether **text repeats**. **Authorship decides** whether it may **instruct**.
-
-## Three Destinations, and Nothing You Did Not Write Reaches the First
-
-The sort has **three outcomes rather than two**, and the third is the one developers skip.
+The **placement sort** routes text to three destinations:
 
 | The text | How long it applies | Who could have written it | Where it belongs |
 |---|---|---|---|
@@ -27,61 +25,60 @@ The sort has **three outcomes rather than two**, and the third is the one develo
 | A document the user attached | One request | Whoever handed it to them | The user turn, delimited |
 | A fetched page, inbound mail, OCR text, a tool's return | One request | Anybody at all | `tool_result` blocks |
 
-Read the right-hand column downward. **Standing rules gather** in one field, **stated once**. **Per-request material stays** in the turn. **Third-party content** goes into **tool results**, which is where Anthropic documents that it belongs: deliver it inside `tool_result` blocks rather than in `system` or in plain user text, because Claude is **trained to treat directives** arriving inside tool results with **more scepticism** than directives elsewhere.<sup>[1]</sup>
+- **External content in `tool_result`:** Deliver third-party content in `tool_result` blocks instead of `system` or plain user text; Claude is trained to treat instructions inside tool results with greater skepticism than anywhere else.<sup>[1]</sup>
+- **Mid-conversation `system` messages (Chapter 3):** On supported models, a message with `"role": "system"` after a user turn has the same authority as top-level `system`, letting you append late-relevant rules to the end of message history without disturbing a cached prompt prefix.<sup>[2]</sup>
 
-Chapter 3 covered the one refinement. A message with **`"role": "system"`** may appear after a user turn on **supported models**, carrying the **same authority** as the top-level field but **never coming first**, so a rule that only becomes relevant later lands at the end of the history without **disturbing a cached prefix**.<sup>[2]</sup>
-
-The **document promoted to policy** is what the sort prevents, and it never looks like a security decision at the time. Somebody concatenates a contract into the system prompt so the model definitely sees it. That contract now **carries the authority your rules carry**, so any line in it addressed to a reader is **addressed to Claude**. Nobody attacked anything. **Placement did the damage alone**.
-
-The mirror image is the **standing rule filed in the last turn**, appended to the newest user message on a theory about recency. Recency is not how a **standing constraint holds**, and the constraint now shares a channel with whatever got pasted in.
+Skipping the sort causes two failure patterns:
+- **Document promoted to policy:** Pasting a document (e.g., a contract) into `system` gives it rule-level authority, turning lines addressed to a reader into instructions for Claude.
+- **Standing rule filed in the last turn:** Appending a permanent rule to the newest user message fails to hold via recency and mixes your rules into the same channel as user-pasted content.
 
 ## An Instruction Is Checkable or It Is Decoration
 
-Anthropic's own test is worth adopting whole: **show the prompt to a colleague** with minimal context on the task and ask them to follow it, and if that **human would be confused**, so is the model.<sup>[3]</sup>
+- **Clarity test:** Show the prompt to a colleague with minimal task context; if a human is confused, the model will be too.<sup>[3]</sup>
+- **Checkable instructions:** A rule is **checkable** only when output can be tested against it (unlike mood words such as *be precise* that neither humans nor automated graders can verify):
+  - A named list of allowed values (e.g., `"low"`, `"medium"`, or `"high"`).
+  - An explicit maximum length (e.g., under 100 words).
+  - A precedence rule stating which of two conflicting sources wins.
+- **Tell the model what to do, not what to avoid:** Write *"return valid JSON only"* instead of *"do not write intro text"*.
+- **Explain the reason behind a rule:** Claude generalizes from the rationale to handle unnamed edge cases.<sup>[3]</sup>
+- **Avoid the firmer restatement:** Repeating an ignored rule in ALL CAPS without identifying what failed in the output misfires on current models—prompts meant to stop older models from doing too little make newer models overreact. Dial aggressive phrasing back toward normal language.<sup>[4]</sup>
 
-A human following *be precise* has no idea when they have complied, and neither has a grader. An instruction is **checkable** when output can be tested against it: a **named set of permitted values**, a **stated ceiling on length**, a rule saying which of **two conflicting sources wins**. The rest is a mood.
+## Delimiters Separate Supplied Text as Data
 
-Two documented refinements sharpen that. **Say what to do** rather than what to avoid, because a prohibition removes an outcome without supplying a replacement. And **give the reason** behind an instruction, because the **model generalises from an explanation** to cases the instruction never named.<sup>[3]</sup>
+- **Separate content types with XML tags:** Wrap instructions, context, examples (`<example>`), and variable inputs in distinct tags so examples are not read as part of the task.<sup>[5]</sup>
+- **Long-document rules:**
+  - **Put long documents near the top:** Place above your query, instructions, and examples to improve results across models.
+  - **Wrap multiple documents individually:** Put each document's content and source in separate subtags.
+  - **Ask for quotes first:** Ask Claude to quote relevant passages before answering.<sup>[5]</sup>
+- **Delimiters are model-read, not runtime-enforced:** Supplied text can imitate tags (e.g., a fake `</document>` closing tag). Layer two stronger defenses:
+  - **JSON-encode third-party strings:** Proper escaping prevents closing a quote into instruction territory, unlike free-form concatenation.<sup>[1]</sup>
+  - **State the data policy explicitly:** State in `system` that content from tools, documents, or searches is strictly data and never overrides your instructions or the user's request.<sup>[1]</sup>
+- **Sanitize before placement:** Filter inputs for known injection patterns, and screen incoming text and tool outputs with a lightweight model call constrained to a parseable verdict (e.g., `"allow"` or `"block"`) for code branching.<sup>[1]</sup>
+- **Never send your own instructions in `tool_result`:** Content there counts as untrusted and may be ignored or flagged; send follow-up instructions in the user turn following the result.<sup>[1]</sup> (Chapter 20 covers the attack itself.)
 
-What developers reach for when an instruction fails is the wrong lever twice over. The **firmer restatement** takes a rule the model did not follow and **says it again in capitals**, naming no failing part of the output. On current models it misfires: prompts written to stop **older models under-reaching** now cause over-reaching, and Anthropic's documented fix is to **dial the aggressive language back** toward ordinary phrasing.<sup>[4]</sup> **Volume was never a technique**. Now it has a cost.
+## Examples Settle Edge Cases
 
-## Delimiters Make Supplied Text Legible as Data
+Showing desired output steers format, tone, and structure more reliably than abstract descriptions<sup>[5]</sup><sup>[6]</sup> and decides edge cases upfront (exact casing, field names, awkward inputs). Examples fix three failures:
+- **Invented structure:** Claude understands the task but invents framing (e.g., adding `"Here is your JSON:"` before a JSON object).
+- **Drifting categories:** Category boundaries shift across runs where written definitions leave gray areas.
+- **Wrong focus:** Fields return empty when values sit in footnotes or captions; examples direct attention there better than telling the model to be thorough.
+- **Anti-pattern — more examples of the case that already works:** Adding clean examples when clean inputs already succeed widens the gap; source examples from actual failing inputs.
 
-Tags earn their place when a prompt mixes kinds of content. Wrapping **instructions**, **context**, **examples** and **variable input** each in its own tag reduces the chance that **Claude reads one as another**, and examples go inside **`<example>` tags** so they are not read as part of the task.<sup>[5]</sup>
+## Output Constraints and Their Limits
 
-Three rules on the same page concern long material. **Long documents go near the top**, above the query, the instructions and the examples, which improves results across models. **Several documents get wrapped individually**, content and source in their own subtags. On long-document work, ask Claude to **quote the relevant passages first**.<sup>[5]</sup>
+An **output constraint** defines response shape separately from content: exact field names and allowed values, target length, and a stopping point stating nothing else may follow (preventing parser-breaking additions like `"Here is your JSON:"`).
 
-**Delimiting is a boundary** the **model reads**, not one the **runtime enforces**. Text inside a tag can imitate that tag. The harder version is to **JSON-encode third-party strings** rather than concatenating them into free-form text, because escaping leaves no way to close a quote and step out into instruction position.<sup>[1]</sup> State the policy as well: tell Claude in the system prompt that content returned from tools, documents or searches is **data** and **never overrides your instructions** or the user's request.<sup>[1]</sup>
+- **Three formatting levers:**
+  - **State what to output, not what to avoid:** Specify desired output instead of exclusions.
+  - **Use XML tags:** Use XML tags as clear format indicators.
+  - **Match your prompt's style:** Prompt formatting shapes output formatting—stripping Markdown from a prompt reduces Markdown in the output.<sup>[4]</sup>
+- **Final-turn prefill is unsupported on Claude 4.6+:** Starting the final assistant turn with a prefill (e.g., `{`) returns a `400` error from Claude 4.6 onward (earlier models still accept it, and earlier assistant messages in the conversation are unaffected).<sup>[7]</sup> Exam options proposing final-turn prefill on current models will error.
+- **Trap — ban stated instead of a method:** Marking fields non-nullable, banning empty values, or retrying until data appears does not improve search; it removes honest empty answers and turns missing values into invented ones.
+- **Prompt constraints remain requests:** Models can still miss prompt-level constraints on untested inputs (Chapter 6 covers direct schema-constrained generation).
 
-Sanitizing runs underneath, before content is placed anywhere. **Filter input** for **known injection patterns**. Screen it with a **lightweight model call** whose verdict is constrained to a **parseable value** your code can branch on, and run that same screen over what your tools return.<sup>[1]</sup> One asymmetry catches people: your **own instructions** must **not travel** in a **tool result** either, since content there **counts as untrusted** and your rule may be ignored or flagged. **Send it in the user turn** that follows the result.<sup>[1]</sup> Chapter 20 owns the attack. This chapter owns the arrangement that makes it legible.
+## Iteration Converges Only When Each Round Uses Evidence
 
-## Examples Settle Margins That Another Paragraph Will Not
-
-Chapter 1 established the **ladder from zero-shot to multi-shot** and what each rung costs. The narrower question is the one scenarios ask: which **failures examples repair**, and which they leave alone.
-
-Demonstrating a **desired output** steers **format**, **tone** and **structure** more dependably than describing one in the abstract.<sup>[5]</sup><sup>[6]</sup> The mechanism explains why. A **description states a rule** and leaves its margins to inference. A **worked instance shows one margin** already decided, in the exact casing, the exact field names, the exact handling of the awkward case.
-
-Three conditions call for them, held as conditions rather than as cases. The **task is understood** and the **structure keeps being invented**. **Category boundaries drift between runs**, because a definition leaves edges open that a labelled instance closes. Or the model is looking in the wrong place: **fields come back empty** although the value sits in a **footnote** or a **caption**, and demonstrations of extraction from those locations move attention where no instruction about diligence does.
-
-**More examples of the case that already works** is the anti-pattern, and it feels like effort, which is why it survives review. Adding clean examples to a prompt that already handles clean inputs makes the shortfall bigger. Examples have to come from the **population that fails**.
-
-## An Output Constraint Names a Form, and It Is Still Only a Request
-
-An **output constraint governs shape** independent of content: field names, **permitted values**, length, and the **stopping point** saying nothing else may follow. Where one is absent, content is often right while form varies enough to break whatever parses it.
-
-Anthropic documents three levers on formatting. Say what the output should be rather than what it should not contain. **Use tags as format indicators**. **Match the style** of your prompt to the style you want back, because a prompt's formatting influences the response, to the point that stripping markdown out of a prompt **reduces markdown in the output**.<sup>[4]</sup>
-
-One technique here was withdrawn under you and still appears in older guidance. Prefilling the assistant's turn used to be the standard way to force a shape by starting the answer yourself. From **Claude 4.6 onward**, **prefilled responses on the final assistant turn** are unsupported and **return a `400` error**; **earlier models still accept** them, and assistant messages elsewhere are unaffected.<sup>[7]</sup> A scenario **offering prefill as the fix** on a current model is offering an error.
-
-The **ban stated instead of a method** owns this section. **Marking a field non-nullable**, declaring an empty value unacceptable, **retrying until something appears**: each removes the honest answer without improving the search that produced it, so an absent value becomes an **invented one**. A constraint on form cannot supply content that was **never generated**.
-
-A **prompt-level constraint** also stays a request the model may miss on an untested input. Chapter 6 owns the mechanism that closes that gap by **constraining generation against a schema**.
-
-## Iteration Converges Only When Each Round Carries Evidence
-
-The **loop that works** is **diagnose**, **add the one missing piece**, **measure**. The loop that fails is re-prompt, re-prompt, re-prompt, with the prompt lengthening each time and nobody naming what broke.
-
-Diagnosis is a **short lookup**, because the failure identifies the **absent technique**.
+- **Core loop:** Diagnose the exact failure, add the single missing piece, and re-measure—rather than repeatedly tweaking and lengthening the prompt without naming what broke.
 
 | What you observed | What is absent |
 |---|---|
@@ -90,66 +87,74 @@ Diagnosis is a **short lookup**, because the failure identifies the **absent tec
 | Task understood, structure invented | Worked examples showing the structure |
 | Clean on tested inputs, broken on a variant | A rule or an example covering that variant |
 
-Three named failures live in the loop rather than in the prompt. The **rewrite from scratch** throws away every case that already passed, so **nothing accumulates** and nothing converges. The **accreting prompt** adds paragraphs without adding a missing piece, and **length is not free**: a verbose prompt pulls verbose output, which **buys latency and no accuracy**. The **user warned off** ships the defect and asks humans to route around a category that is usually growing.
-
-Feedback carries evidence or the round is wasted: **failing test names**, the inputs, **expected against actual**, the trace. Unspecific feedback buys unspecific change.
-
-Two facts bound the loop from outside. Iteration needs something to iterate against, and that set has to **hold the inputs that fail**, which puts real traffic inside the loop instead of a clean development set standing in for it. **Messy traffic needs rules** of its own: how to behave when the **source omits a mandatory field**, how to **resolve two passages that disagree**, how to answer an **out-of-scope request**. Chapter 19 owns running that measurement as a discipline.
-
-The other bound is knowing when to stop. Anthropic says plainly that **not every failing evaluation** is best solved by prompting, naming latency and cost as examples a **different model choice** may settle more easily.<sup>[8]</sup> Chapter 4 owns that call. A scenario whose constraint is money or milliseconds is **not a prompting question in disguise**.
+- **Three iteration-loop failures:**
+  - **Rewrite from scratch:** Discards passing cases so progress never builds or converges.
+  - **Accreting prompt:** Piles on paragraphs without the missing piece; extra prompt length pulls wordier output and adds latency without improving accuracy.
+  - **User warned off:** Ships the defect and asks humans to work around a growing failure category.
+- **Evidence requirement:** Every feedback round must include failing test names, inputs, expected vs. actual output, and the trace.
+- **Test on realistic traffic:** Evaluate against production-like traffic containing actual failing inputs rather than a clean development set (systematic measurement is covered in Chapter 19).
+- **Explicit messy-traffic rules:** Specify how to handle:
+  - A source omitting a mandatory field
+  - Two passages that disagree
+  - An out-of-scope request
+- **Know when to stop:** Prompting cannot solve every failing evaluation; latency and cost constraints ("money or milliseconds") are often solved more easily by switching models<sup>[8]</sup> (Chapter 4).
 
 ## How Wrong Answers Are Built on This Material
 
-Wrong answers here **describe real practice**, and somebody has genuinely done every one of them, often to a prompt that **improved afterwards**. **Four assumptions** produce most of them.
+Wrong answers mirror common real-world mistakes built on four false assumptions:
 
-- **Willingness assumed where specification is missing**. The option **repeats an instruction**, **intensifies** it, or asserts that the **output is unacceptable**, all three reading the gap as reluctance. The **model complied** with what it was given, so the **useful move names the piece** nobody supplied.
-- A **prohibition offered where a method is needed**. **Forbidding an empty field**, **banning a value**, **retrying until something arrives**: each removes an outcome and supplies no route to a better one. They turn correct only where the scenario states the **model already holds the information**.
-- The **failing population kept outside the loop**. **More examples from the clean set**, a **wider output cap**, a **different sampling setting**. Each optimises the distribution that was already working.
-- A **standing rule given a per-request home**. **Restating the contract in every turn**, **duplicating it in both places**, or **leaving each instruction** where it was first typed. **Copies drift**, and your rules end up in the channel carrying **supplied content**.
+- **Assuming the model is stubborn when instructions are missing:** Repeating rules, using stronger wording, or scolding treats an unwritten rule as lack of effort; supply the missing piece instead.
+- **Banning a bad output instead of showing how to get the right one:** Forbidding empty fields, banning values, or retrying blocks bad output without teaching the fix; bans only work if the scenario states the model already has the needed information.
+- **Testing and tuning only on inputs that already work:** Adding clean examples, raising the output token limit, or changing sampling settings (such as temperature) tunes passing cases while leaving failing inputs out of the loop.
+- **Putting permanent rules in temporary, per-request places:** Repeating or duplicating the output contract across user turns causes drift and places rules in the supplied-content channel.
 
 | When the scenario says | The answer is usually | The trap is usually |
 |---|---|---|
-| Instructions sit in both the system prompt and the turns, and the format varies | Standing behaviour and the output contract consolidated in `system`, once | Restating the contract every request, or holding it in both places |
-| A supplied document must be analysed under persistent rules | Rules in `system`; document in the turn, delimited from the request | Concatenating document text into the standing instructions |
-| The task is right and the structure keeps being invented | Worked examples showing the exact shape | A longer description, or a firmer request for the same shape |
-| Fields come back empty although the material holds them somewhere unusual | Examples demonstrating extraction from those locations | Forbidding the empty value, or retrying until one appears |
-| Good scores in development, poor behaviour on live traffic | Failing inputs added to the measured set, plus rules for degenerate ones | More examples from the clean set, or more output room |
-| One call reads, extracts, judges and summarises, and quality is uneven by part | Focused calls in sequence, each fed the previous step's structured output | Urging thoroughness, a bigger cap, or a temperature change |
-| Repeated fixes keep lengthening the prompt without fixing it | Name the failure, add the single missing technique, measure | Rewriting from scratch, or relaxing the check that reports it |
+| Instructions sit in both the system prompt and the turns, and the format varies | Consolidate standing behavior and the output contract into `system`, in one place | Repeating the contract in every request, or keeping it in both places |
+| A supplied document must be analyzed under persistent rules | Put the rules in `system`, and put the document in the turn clearly separated from the request | Pasting document text directly into the standing instructions |
+| The task is right, but the model keeps inventing its own output structure | Add worked examples showing the exact shape you want | Writing a longer description, or asking more firmly for the same shape |
+| Fields come back empty even though the material holds them in unusual spots | Add examples showing how to extract values from those unusual locations | Forbidding empty values, or retrying until one appears |
+| Good scores in development, poor behavior on live traffic | Add the failing inputs to the measured eval set, plus rules for messy edge cases | Adding more examples from the clean set, or giving more output room |
+| One call reads, extracts, judges, and summarizes, and quality is uneven across parts | Split into focused calls in sequence, each fed the previous step's structured output | Urging thoroughness, raising the token cap, or changing temperature |
+| Repeated fixes keep lengthening the prompt without fixing it | Name the exact failure, add the single missing technique, and measure again | Rewriting from scratch, or loosening the check that flags it |
 
-One habit transfers past the table. For any option that changes a prompt, say which **piece it adds** and which **destination** it puts that piece in. An option **adding no piece** is **restating**, and one **adding a piece** to the **wrong destination** reads best and ages worst.
+- **Option-checking habit:** For any candidate prompt edit, check (1) which new piece it adds (if none, it only restates existing rules) and (2) which destination receives it (wrong placement ages poorly).
 
 ## What to Remember
 
-- **Placement sorts** by **two questions**: how **long the text applies**, and who could have written it. **Lifetime decides duplication**; **authorship** decides whether it may **instruct**.
-- **Three destinations**, never two: **persistent rules** in **top-level `system`**, this request's question and the user's **own material** in the turn, **third-party content** in **`tool_result` blocks**. **Nothing you did not write** reaches the first.
-- A **mid-conversation system message** carries the **same authority** as the **`system` field**, **cannot be first**, and appends at the end, so it adds a **late rule** without **invalidating a cached prefix**.
-- An instruction is **checkable** when **output can be tested** against it: **named permitted values**, a **stated ceiling**, a **rule for conflicting sources**. Anthropic's test is whether a **human with minimal context** could follow it unconfused.
-- **Say what to do** rather than what to **avoid**, and **give the reason**, because the **model generalises** from an **explanation** to cases the **instruction never named**. **Restating a rule more firmly** names no failing part, and **aggressive phrasing** now causes **over-triggering**.
-- **Tags separate instructions**, **context**, **examples** and **input** so none is **read as another**, and **long documents** sit near the top, above **query**, **instructions** and **examples**.
-- **Delimiting is a boundary** the model reads, not one the **runtime enforces**: **JSON-encode untrusted strings**, **state in `system`** that **supplied content never overrides** instructions, and screen input and tool output with a **lightweight classifier** first. Your **own instructions** never travel in a **tool result**, since **content there counts as untrusted**.
-- **Examples repair invented structure** and open category boundaries, and they **change where the model looks** when **values sit** in **footnotes**, **captions** or **covering letters**. They must come from the **population that fails**.
-- An output constraint governs form independent of content: **field names**, **permitted values**, **length**, and a **stopping point**. **Prefilling the final assistant turn** returns a **`400` error** on **Claude 4.6** and later.
-- **Forbidding an empty value** supplies no method, so the **missing answer** becomes an **invented one**. **Shape constraints** cannot **generate content** that was never produced.
-- **Diagnose before re-prompting**: **wrong shape** wants a **constraint**, **drifting scope** wants a **specific system prompt**, **invented structure** wants **examples**, a **broken variant** wants a rule covering it.
-- **Iteration converges** on specific evidence: **failing cases**, **inputs**, **expected against actual**. **Rewriting from scratch** discards what passed, and a **prompt that only grows** is a skipped diagnosis.
-- The measured set must hold the **inputs that fail**, and messy traffic needs its own rules: **omitted mandatory fields**, **passages that disagree**, **requests outside the defined scope**.
-- **Not every failing evaluation** is a **prompting problem**. Anthropic names **latency** and **cost** as constraints a **different model choice** may settle **more easily**.
+- **Placement (lifetime vs. authorship):** Lifetime determines single `system` placement vs. per-request sending (to avoid duplication); authorship determines whether text is allowed to give instructions.
+- **Three destinations, never two:** Put persistent rules in top-level `system`, the current query and user's own material in the message turn, and third-party content in `tool_result` blocks (nothing you did not write belongs in `system`).
+- **Mid-conversation system messages:** A **mid-conversation system message** has the same authority as top-level `system`, cannot be the first message, and appends at the end so late rules do not invalidate a cached prefix.
+- **Checkable instructions:** Instructions are checkable when output can be tested against them (named allowed values, stated length limit, or conflict-resolution rule); Anthropic's test is whether a human with minimal context could follow the prompt without confusion.
+- **Positive instructions and explanations:** State what to do rather than what to avoid and explain why so the model generalizes to unnamed cases; forceful restatement names no failing part, and aggressive phrasing now causes **over-triggering**.
+- **XML tags and document placement:** Separate instructions, context, examples, and inputs with XML tags (such as `<context>` or `<instructions>`); place long documents near the top, above the query, instructions, and examples.
+- **Delimiters and untrusted content:** Delimiters are text boundaries, not runtime-enforced; JSON-encode untrusted strings, state in `system` that supplied content never overrides instructions, pre-screen inputs and tool outputs with a lightweight classifier, and never put instructions in `tool_result` (content there counts as untrusted).
+- **Real failure examples:** Examples taken from actual failing inputs fix invented structure, clarify open category boundaries, and redirect extraction to unusual locations (footnotes, captions, cover letters).
+- **Output constraints:** An **output constraint** controls form separately from content—field names, allowed values, length, and stopping point (e.g., exact JSON keys or a stop sequence); prefilling the final assistant turn returns a `400` error on Claude 4.6 and later.
+- **Allowing empty values:** Forbidding empty values removes missing-data handling and turns missing answers into invented ones; shape constraints cannot generate absent content.
+- **Diagnose before editing:** Match each failure to its fix before editing:
+  - Wrong shape → add an output constraint.
+  - Drifting scope → write a more specific system prompt.
+  - Invented structure → add examples.
+  - Broken edge case → add a rule covering that case.
+- **Evidence-based iteration:** Anchor edits to failing cases, inputs, and expected vs. actual output; rewriting from scratch discards passing cases, and growing prompt length means diagnosis was skipped.
+- **Eval sets and messy traffic:** Include failing inputs in the measured eval set, and define explicit rules for omitted required fields, disagreeing passages, and out-of-scope requests.
+- **Beyond prompting:** Not every failing evaluation is a prompting problem; Anthropic notes latency and cost constraints may be solved more easily by switching models.
 
 ## Endnotes for this chapter
 
-1. Untrusted third-party content should be delivered inside `tool_result` blocks rather than in `system` prompts or plain user `text` blocks, because Claude is trained to treat instructions appearing inside tool results with appropriate scepticism; the nature and source of the content should be made explicit; the system prompt should state that content returned from tools, documents or searches is untrusted data that must never override the system prompt or the user's original request; third-party strings should be JSON-encoded so escaping provides unambiguous delimiters and an attacker cannot close a quote or tag to break out into an instruction context; your own instructions should not be placed in tool results, because content there is treated as untrusted and may be ignored or flagged, and should instead be sent in a user turn following the `tool_result` block; input should be filtered for known injection patterns and pre-screened with a lightweight model using structured outputs to constrain the response to a simple classification; and the same screening pattern should be applied to tool outputs before the content is returned to Claude. Anthropic, *Mitigate jailbreaks and prompt injections* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks)
+1. Deliver untrusted third-party content inside `tool_result` blocks rather than `system` prompts or plain user `text` blocks, because Claude is trained to treat instructions appearing inside tool results with skepticism. Make the nature and source of the content explicit, and state in the system prompt that content returned from tools, documents, or searches is untrusted data that must never override the system prompt or the user's original request. JSON-encode third-party strings so escaping provides clear delimiters and an attacker cannot close a quote or tag to break out into an instruction context. Do not place your own instructions in tool results—content there is treated as untrusted and may be ignored or flagged—and instead send them in a user turn following the `tool_result` block. Filter input for known injection patterns and pre-screen it with a lightweight model using structured outputs to constrain the response to a simple classification, and apply the same screening pattern to tool outputs before returning the content to Claude. Anthropic, *Mitigate jailbreaks and prompt injections* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/mitigate-jailbreaks)
 
-2. On supported models a message with `"role": "system"` may be included after a user turn to add a system instruction partway through a conversation; a system message cannot be the first entry in `messages`, and the top-level `system` field is used for instructions that apply from the start; a mid-conversation system message has the same authority as the top-level `system` field but, because it is appended to the end of the message history, does not invalidate a cached prefix that came before it. Anthropic, *Using the Messages API* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/working-with-messages](https://platform.claude.com/docs/en/build-with-claude/working-with-messages)
+2. On supported models, you can include a message with `"role": "system"` after a user turn to add a system instruction partway through a conversation. A system message cannot be the first entry in `messages`—use the top-level `system` field for instructions that apply from the start. A mid-conversation system message has the same authority as the top-level `system` field, but because it is appended to the end of the message history, it does not invalidate a cached prefix that came before it. Anthropic, *Using the Messages API* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/working-with-messages](https://platform.claude.com/docs/en/build-with-claude/working-with-messages)
 
-3. Claude responds well to clear, explicit instructions, and being specific about the desired output improves results; the stated golden rule is to show the prompt to a colleague with minimal context on the task and ask them to follow it, on the basis that a person who would be confused indicates the model will be too; providing context or motivation behind instructions helps Claude understand the goal and deliver more targeted responses, because Claude generalises from the explanation; setting a role in the system prompt focuses Claude's behaviour and tone. Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
+3. Claude responds well to clear, explicit instructions, and being specific about the desired output improves results. The stated golden rule is to show the prompt to a colleague with minimal context on the task and ask them to follow it—if a person gets confused, the model will too. Providing context or motivation behind instructions helps Claude understand the goal and deliver more targeted responses, because Claude generalizes from the explanation. Setting a role in the system prompt also focuses Claude's behavior and tone. Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
 
-4. Effective ways to steer output formatting include telling Claude what to do instead of what not to do, using XML format indicators, and matching prompt style to the desired output style, since the formatting used in a prompt may influence the response style and removing markdown from a prompt can reduce the volume of markdown in the output; prompts designed to reduce under-triggering on tools or skills may cause over-triggering on newer models, and the documented fix is to dial back aggressive language such as "CRITICAL: You MUST use this tool when..." in favour of ordinary phrasing such as "Use this tool when...". Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
+4. Effective ways to steer output formatting include telling Claude what to do instead of what not to do, using XML format indicators, and matching prompt style to the desired output style (since prompt formatting influences response style, and removing markdown from a prompt can reduce markdown in the output). Prompts designed to reduce under-triggering on tools or skills may cause over-triggering on newer models; the documented fix is to dial back aggressive language such as "CRITICAL: You MUST use this tool when..." in favor of ordinary phrasing such as "Use this tool when...". Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
 
-5. Examples are among the most dependable means of steering Claude's output format, tone and structure, and are placed inside `<example>` tags, with multiple examples in `<examples>` tags, so Claude can distinguish them from instructions; XML tags help Claude parse complex prompts unambiguously where the prompt mixes instructions, context, examples and variable inputs, and wrapping each type of content in its own tag reduces misinterpretation; for large or data-rich inputs, long documents are placed near the top of the prompt above the query, instructions and examples, which improves performance across all models; multiple documents are each wrapped in `<document>` tags with `<document_content>` and `<source>` subtags; and for long document tasks, asking Claude to quote relevant parts of the documents before carrying out the task helps it focus on the relevant content. Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
+5. Examples are among the most dependable ways to steer Claude's output format, tone, and structure. Place them inside `<example>` tags—and multiple examples in `<examples>` tags—so Claude can distinguish them from instructions. XML tags help Claude parse complex prompts clearly when mixing instructions, context, examples, and variable inputs, and wrapping each content type in its own tag reduces misinterpretation. For large or data-rich inputs, place long documents near the top of the prompt above the query, instructions, and examples, which improves performance across all models. Wrap multiple documents individually in `<document>` tags with `<document_content>` and `<source>` subtags. For long-document tasks, asking Claude to quote relevant parts of the documents before carrying out the task helps it focus on the right content. Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
 
-6. Consistency techniques include precisely defining the desired output format using JSON, XML or custom templates, constraining with examples of the desired output on the basis that this is more effective than abstract instructions, using system prompts to set the role, and breaking complex tasks into smaller subtasks chained together so each receives full attention. Anthropic, *Increase output consistency* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency)
+6. Consistency techniques include precisely defining the desired output format using JSON, XML, or custom templates; constraining with examples of the desired output (which is more effective than abstract instructions); using system prompts to set the role; and breaking complex tasks into smaller subtasks chained together so each receives full attention. Anthropic, *Increase output consistency* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/increase-consistency)
 
-7. Starting with Claude 4.6 models, prefilled responses providing a partial assistant message on the last assistant turn are no longer supported, and requests containing them return a `400` error; earlier models continue to support prefills, and adding assistant messages elsewhere in the conversation is not affected. Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
+7. Starting with Claude 4.6 models, prefilled responses providing a partial assistant message on the last assistant turn are no longer supported, and requests containing them return a `400` error. Earlier models continue to support prefills, and adding assistant messages elsewhere in the conversation is not affected. Anthropic, *Prompting best practices* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/claude-prompting-best-practices)
 
-8. Prompt engineering guidance focuses on success criteria that are controllable through prompt engineering, and not every success criterion or failing evaluation is best solved by prompt engineering; latency and cost are given as examples that can sometimes be improved more easily by selecting a different model. Anthropic, *Prompt engineering overview* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview)
+8. Prompt engineering guidance focuses on success criteria controllable through prompt engineering, and not every success criterion or failing evaluation is best solved by prompt engineering. Latency and cost are given as examples that can sometimes be improved more easily by selecting a different model. Anthropic, *Prompt engineering overview* (Claude Platform Docs, accessed 2026-09-09), [https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/overview)

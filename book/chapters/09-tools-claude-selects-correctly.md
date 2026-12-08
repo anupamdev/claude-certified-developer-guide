@@ -1,134 +1,148 @@
 # Chapter 9: The Description Is the Input, Not the Documentation
 
-**Summary**: *A tool name carries three words and no edges. When a request could plausibly be served by either of two tools, the model settles it on the text you wrote, and text written as documentation for a colleague never states the one thing selection actually turns on: which requests belong to the tool next to it. This chapter covers the exchange, the description, the schema, checking arguments before you dispatch them, errors a model can act on, and why a tool set that grew by accretion charges you twice on every request.*
+**Summary**: On every request, Claude selects tools from the names, descriptions, and schemas compiled into the system prompt, so descriptions must state explicit scope boundaries rather than passive developer notes. This chapter covers the five-stage tool exchange, tool descriptions and schemas, dispatch-time validation, actionable errors, and the double cost of oversized tool sets.
 
-## One Request, Two Tools, and Nothing in the Sentence to Separate Them
+## Tool Selection and Boundary Clauses
 
-"Pull up everything on Hartley."
+- When a request is ambiguous (e.g., `"Pull up everything on Hartley."`) and two tools both match—such as `search_customers` (takes name or account number; returns profile records) and `search_orders` (takes customer or order identifier; returns line items and delivery state)—Claude cannot pause to ask a follow-up question and emits a tool call immediately.
+- A wrong pick runs an unwanted query whose results still look like a real answer.
+- On every request, the API builds tool names, descriptions, and schemas into the system prompt.<sup>[1]</sup> The **tool definition** is the exact selection input the model reads, not passive documentation.
+- **Boundary clause rule:** Every description needs a **boundary clause** stating which requests the tool does *not* serve and which tool serves them instead (e.g., `search_customers`: `"Do not use this for order history or delivery status; use search_orders instead."`).
 
-Two **tools are registered**. `search_customers` takes a name or an account number and returns **profile records**. `search_orders` takes a customer or order identifier and returns **line items and delivery state**.
+## The Five-Stage Tool Exchange
 
-Nothing in the request **decides between them**. Humans working a support queue would ask. The model **does not get to ask**; it emits a call, and a **wrong one** runs a query nobody wanted and returns something that looks like an answer.
-
-So look at what the choice was made on. Not the request, which is **ambiguous by construction**. The **tool definition**, which the **API assembles into the system prompt** on every request out of your **names**, your **descriptions** and your **schemas**.<sup>[1]</sup> That text is **not reference material** consulted afterwards. It is the entire basis of the choice, read once, as the choice is made.
-
-Which gives the chapter its rule. Every description needs a **boundary clause**: a sentence **naming the requests** this tool does *not* serve, and saying which **tool serves them instead**. Without one you have said what the tool does and **left the model guessing** about the only thing in dispute.
-
-## The Exchange Has Five Stages, and You Own Four of Them
-
-Claude **never executes anything**. It emits a **structured request**, your code **runs the operation**, and the outcome flows back as a new block.<sup>[1]</sup> Treat a `tool_use` block as a **proposal from a non-deterministic caller**. Every failure in this chapter is a stage where that proposal was treated as something stronger.
+- Claude never executes tools directly; it emits a structured request, your code runs the operation, and you return the result.<sup>[1]</sup>
+- Always treat every `tool_use` block as a proposal from a non-deterministic caller, never guaranteed-valid input.
 
 | Stage | Who acts | What you owe | The failure it produces |
 |---|---|---|---|
-| Definitions travel with the request | You | Names, descriptions and schemas, every call | The wrong tool, or context spent on tools nobody used |
-| `stop_reason: "tool_use"` returns with `tool_use` blocks carrying an `id`, a `name` and an `input` object<sup>[3]</sup> | Claude | Nothing yet | |
-| The proposal is inspected | You | Schema checking, and an approval gate where the action cannot be undone | A malformed call dispatched to a remote service |
-| The operation runs | You | Bounded retry on failures that pass on their own | One timeout ends the whole run |
-| The outcome goes back | You | One `tool_result` per call, echoing its `tool_use_id`, in the immediately following user turn, results first<sup>[3]</sup><sup>[4]</sup> | A validation error, or a result attached to the wrong call |
+| Definitions sent with the request | You | Names, descriptions, and schemas on every call | Wrong tool picked, or context spent on unused tools |
+| `stop_reason: "tool_use"` returns with `tool_use` blocks (`id`, `name`, `input`)<sup>[3]</sup> | Claude | Nothing yet | |
+| Proposal is checked | You | Schema checking, plus an approval gate when irreversible | Malformed call sent to a remote service |
+| Operation runs | You | Bounded retries for temporary failures | One timeout ends the whole run |
+| Outcome goes back | You | One `tool_result` per call, echoing `tool_use_id`, placed first in the immediately following user turn<sup>[3]</sup><sup>[4]</sup> | Validation error, or result attached to the wrong call |
 
-Server-executed tools **collapse the middle three**. Anthropic runs them internally and returns `server_tool_use` blocks already resolved, so **no `tool_result` is owed**; a loop hitting its **iteration cap** returns **`pause_turn`**, and you resend the conversation to continue it.<sup>[1]</sup> What you trade is control, since **validation, approval and the audit record** can only live on a machine you own. Chapter 12 owns the loop around all of this.
+- **Server-executed tools** collapse the middle three stages: Anthropic runs them internally and returns resolved `server_tool_use` blocks, so you owe no `tool_result`. If a loop hits its iteration cap, it returns **`pause_turn`**, and you resend the conversation to continue.<sup>[1]</sup>
+- **Control trade-off:** Validation, approval gates, and audit records require infrastructure you own (Chapter 12 covers the full loop).
 
-## What a Description Omits Becomes a Question the Model Answers by Guessing
+## Writing Tool Descriptions and `tool_choice`
 
-Anthropic's guidance is to **describe a tool** the way you would describe it to **somebody joining the team**.<sup>[10]</sup> The useful form of that test is **negative**. Read your description, then list what a **new colleague** would still have to ask. Every one of those questions gets answered anyway, at **selection time**, from **surface resemblance**.
+- Describe a tool as if explaining it to someone joining your team;<sup>[10]</sup> Claude guesses any omitted detail from surface clues like the tool name.
 
-| Left out | What Claude is left holding | What it does instead |
+| Left out | What Claude is unsure about | What it does instead |
 |---|---|---|
-| What comes back | Whether this even answers the request | Calls it, reads the result, calls the other one too |
-| Which identifiers are accepted | Whether it holds the right kind of key | Passes the identifier it has, which is the wrong kind |
-| Where the tool stops | Whether the neighbouring tool fits better | Matches on how the request sounds against the name |
+| What comes back | Whether this tool answers the request | Calls it, reads the result, then calls the other tool too |
+| Which identifiers are accepted | Whether it has the right key kind | Passes whatever identifier it has, even the wrong kind (e.g., email instead of account ID) |
+| Where the tool stops | Whether a neighboring tool fits better | Matches request wording against the tool name |
 
-**Three or four sentences** covers it: the **operation**, the **conditions calling** for it, what it **returns**, and the **boundary clause**. Longer is not safer. A trigger condition sitting in the **ninth sentence** competes with eight sentences of behaviour nobody consults while choosing.
+- **Target 3–4 sentences** per description with four parts (avoid burying trigger conditions in long prose where they get drowned out):
+  - **What it does:** the operation performed.
+  - **When to use it:** the intent or situation served.
+  - **What it returns:** the data or fields sent back.
+  - **The boundary clause:** which requests it does *not* handle and which tool handles them instead.
+- **Use namespacing:** Group related tools under a shared prefix by service or resource (e.g., `customers_search`, `orders_search`). Even prefix vs. suffix choice shifts tool-use evaluation scores.<sup>[10]</sup>
+- **Avoid history references:** Never reference earlier conversation turns in a boundary clause; once history is trimmed, those turns vanish and the rule fails silently.
+- **Anti-pattern (name-only trimming):** Descriptions are billed on every request, but a name alone cannot tell Claude *when* a tool applies. Moving guidance to a separate file removes it from the model's view; moving it to the system prompt bills the same tokens without keeping guidance next to the tool.
+- **Enforce mandatory steps with `tool_choice`:** Prompt instructions stay advisory and cause intermittent misses. `tool_choice` accepts four modes:<sup>[2]</sup>
+  - `auto`: Claude decides whether to call a tool.
+  - `any`: Forces at least one tool call.
+  - `tool`: Forces a specific named tool (name it in `tool_choice` on the first request to enforce a required first step).
+  - `none`: Disables tool calls.
+- Under `any` or `tool`, the API prefills the assistant message so no natural-language text appears before the call.<sup>[2]</sup>
 
-Two structural aids beat any number of adjectives. **Namespacing** puts related tools under a **shared prefix**, by **service** or by **resource**, so a catalogue reads as a set of territories rather than a flat list; Anthropic reports that even the choice between **prefix and suffix** moved **tool-use evaluation scores**.<sup>[10]</sup> And a **boundary clause** referring to earlier turns **fails silently** once **history is trimmed**, because the turns it appeals to are no longer there.
+## Schema Design, `required`, and Strict Mode
 
-The **name treated as sufficient** is the anti-pattern here, and it always arrives as a **saving**: the name says it, the description repeats it, the **description is billed every request**. What the description holds is **applicability**, which is the part a **name cannot carry** at all. Relocating that text into a **separate file**, or into the **system prompt**, neither shortens the request nor improves the choice. One **deletes the information**. The other moves it and bills you the same.
+- Descriptions govern which tool Claude picks; schemas govern the arguments sent inside it.
+- **`required` array pitfalls:**
+  - **Marking every field required:** Forces Claude to invent values (e.g., `"N/A"`) when no real source exists.
+  - **Marking too few fields required:** Calls arrive missing key parameters, forcing your function to invent defaults.
+  - **The rule:** Mark a field required only when the operation is meaningless without it.
+- **Constrain remaining fields:**
+  - **Use enums:** Fixed choices prevent Claude from guessing from prose.
+  - **Name formats on the parameter:** Stating expected formats (e.g., `YYYY-MM-DD`) in parameter descriptions prevents shape mistakes better than system prompt instructions.
+  - **Provide `input_examples`:** Attach valid sample inputs directly to the tool definition for nested or format-sensitive inputs. The API validates every example against your schema and fails invalid ones with a `400` error.<sup>[2]</sup>
+- **Use `strict: true`** when malformed arguments would break downstream code: it constrains token generation to schema-valid output (e.g., guaranteeing an integer arrives as an integer rather than `"42"`).<sup>[5]</sup> It supports a subset of JSON Schema; a `pattern` using a backreference, lookaround, or word boundary fails to compile.<sup>[4]</sup>
 
-Sometimes a step must happen and no description makes it certain. That is configuration rather than writing. `tool_choice` accepts **`auto`, `any`, `tool` and `none`**: **`any` obliges** some call, **`tool` names** the one.<sup>[2]</sup> Enforce a required first step by **naming that tool** on the first request, because instructing more firmly **stays advisory**, and advisory controls are what produce intermittent failures. Under `any` or `tool` the API **prefills the assistant message**, so **no natural-language preamble** appears ahead of the call.<sup>[2]</sup>
+## Dispatch Validation and Approval Gates
 
-## The Required Array Is Wrong in Both Directions
+- Validate arguments against the schema at dispatch—between a non-deterministic caller and an irreversible external write—and handle validation failures as a normal path rather than crashing.
+- **Avoid three shortcuts that forfeit dispatch protection:**
+  - **Loosening the schema until nothing fails:** Turns local checks into remote failures at the external service.
+  - **Logging the problem and running anyway:** Forwards known-invalid inputs regardless.
+  - **Retrying the exact same request unchanged:** Repeats a non-deterministic step with no retry limit.
+- **Approval gate:** Place human review at dispatch for irreversible actions, plans about to execute, and results outside expected bounds. The Agent SDK models this as a callback that pauses execution with three options:<sup>[9]</sup>
+  - **Allow:** Run the proposed tool call.
+  - **Allow with modified input:** Edit the arguments, then run it.
+  - **Deny with a message:** Block the call and give Claude an actionable constraint to route around (silent denials leave the model guessing).
+- **Mechanical trap:** Never match on serialized argument strings—Unicode and slash escaping (`/` vs `\/`) differ across model versions. Parse the JSON first and compare parsed values.<sup>[4]</sup>
 
-The **description decides which tool**. The **schema decides** what arrives inside it. Both symptoms in the opening scenario, wrong tool and missing parameter, are repaired in **different files**.
-
-Marking **every field required** does not make calls more complete. It obliges the model to put a value in a slot it has **no source** for, and it will, because the contract said it must. Marking too little produces the opposite: **calls arriving short**, and a **function inventing a default**. **Required** means the operation is **meaningless without the field**, and nothing weaker.
-
-Constrain the rest where you can. A **small enumeration** removes a decision instead of describing it, and a **parameter description naming the format** settles a shape that prose in the system prompt never reaches. Where inputs are **nested or format-sensitive**, **`input_examples`** attaches **valid inputs** to the definition; each is checked against your own schema, and an **invalid example fails** the request with a **400**.<sup>[2]</sup>
-
-Where a malformed argument would break something, there is a stronger setting. **`strict: true`** constrains sampling to schema-valid output, so a field typed as an **integer arrives as an integer** rather than as the string spelling of one.<sup>[5]</sup> It covers a supported subset of **JSON Schema**, and a `pattern` using a **backreference**, a **lookaround** or a **word boundary will not compile**.<sup>[4]</sup>
-
-## Check the Proposal at Dispatch, Because That Is the Last Place You Still Own It
-
-Your **dispatcher** sits between a caller that can be wrong and a system that **cannot take back a write**. **Validate the arguments** against the schema there, and treat a failure as a **recognised path** rather than an exception ending the run.
-
-Three alternatives surrender the same thing. **Loosening the schema** until nothing fails converts a local error into a remote one and makes an external service the first thing that ever checks your inputs. **Logging the anomaly** and **dispatching anyway** is worse, because the application detected the fault and forwarded it regardless. **Retrying the identical request unchanged** repeats a non-deterministic step with **no bound on attempts**.
-
-Dispatch is also where **approval belongs**, being the **last moment humans can see** a proposed action before it happens. The Agent SDK models the gate as a **callback holding execution** until a decision returns, with three responses rather than two: **allow**, allow with the **input modified**, or **deny** with a message Claude reads and may act on.<sup>[9]</sup> That last one matters, because a **denial delivered as a reason** is a fact the model can **route around** while a denial delivered as **silence** is a gap it reasons across. Gate an **irreversible action**, a plan about to **start executing**, and a result outside **expected bounds**.
-
-One mechanical trap sits here. **Never match** on the **serialised argument string**, because Unicode and slash escaping differ between model versions. **Parse the JSON** and compare the parsed values.<sup>[4]</sup>
-
-## An Error the Model Can Act On Beats Any Kind of Silence
-
-A tool that fails has **produced information**. What reaches the model depends entirely on what your **code says** about it, and three of the four common choices **say something false**.
+## Returning Actionable Tool Errors
 
 | What you return | What Claude now believes | What follows |
 |---|---|---|
-| A plausible placeholder record | A fact | It propagates into everything downstream, unmarked |
-| An empty success | The lookup ran and matched nothing | Somebody is told there are no records |
-| Nothing, the tool quietly withdrawn | It still holds a capability it does not have | It reasons around a gap it cannot name or report |
-| `is_error` set, with a short statement of what failed<sup>[3]</sup> | A failure, described | It retries, routes around it, or reports the limitation |
+| Plausible placeholder record | Placeholder is a real fact | Fake data flows downstream without warning |
+| Empty success | Lookup ran and matched nothing | Someone is falsely told no records exist |
+| Nothing, with tool quietly disabled | It still has that capability | Tries to work around a gap it cannot name or report |
+| `is_error` set, with a short statement of what failed<sup>[3]</sup> | A failure, clearly described | Retries, routes around it, or reports the limitation |
 
-Only the **last row is true**, and truth is what makes **recovery possible**, because recovery can be no more specific than the error prompting it. Anthropic's guidance on error text is to make it **actionable rather than opaque**, naming what would have been valid instead of returning a **code or a traceback**.<sup>[10]</sup>
+- Return actionable errors instead of bare error codes or tracebacks<sup>[10]</sup> (e.g., `"Invalid date; use YYYY-MM-DD"` instead of `"Error 400"`).
+- Handle temporary issues like timeouts inside tool code using backoff and a bounded retry count so retries do not clutter the conversation.
+- Never turn a failure into a fake success: a visible error stops a bad step immediately, while an invented value pushes the workflow in the wrong direction.
 
-Retry belongs underneath that rather than instead of it. A **timeout clearing** on its own is **handled inside the tool**, with **backoff** and a **bounded attempt count**, and never reaches the conversation. A **failure converted into a success** is the anti-pattern, and the expensive one: a visible error stops a run, while an invented value keeps it going in the **wrong direction**.
+## Overlapping Tool Sets Charge Twice Per Request
 
-## An Overlapping Tool Set Charges You Twice on Every Request
+Catalog growth degrades selection accuracy—fastest when overlapping descriptions make two tools look identical:
 
-**Selection quality falls** as a catalogue grows, and fastest where **descriptions overlap**, because two tools claiming the same ground give the model no basis to separate them. Measured guidance exists: **fifty tool definitions** can occupy **ten to twenty thousand tokens**, and selection accuracy degrades once more than **thirty to fifty** are loaded at once.<sup>[8]</sup> The second cost is quieter. **Definitions ride on every request** alongside the tool-use system prompt the API adds, whether or not any are called.<sup>[6]</sup>
+- **Lower accuracy:** Selection accuracy degrades above 30 to 50 tools loaded at once.<sup>[8]</sup>
+- **Higher token cost:** 50 tool definitions consume 10,000 to 20,000 tokens.<sup>[8]</sup> Definitions and the API's tool-use system prompt are billed on every request, even when no tool is called.<sup>[6]</sup>
 
-So a tool set is a **design object** with a running bill, and it **shrinks three ways**.
+Keep tool sets lean with three rules:
 
-**Consolidate** what is genuinely one thing. Several operations against the **same resource** can become a **single tool with an action parameter**, which is documented guidance and reduces the number of choices without hiding any.<sup>[2]</sup> The **catch-all dispatcher** is the version that fails: one tool covering **unrelated contracts**, with the choice pushed into a **free-text argument** where **no per-operation schema** constrains it. The decision did not go away. It moved somewhere with **less structure** around it.
-
-**Expose what the task needs**. Nothing obliges a workflow to carry every catalogue the application can reach, and **narrowing the connected set** shrinks the **transmitted context** and the field of candidates at once. A **tool for every variation** is the anti-pattern in the other direction, enlarging exactly the surface that caused the trouble.
-
-**Load on demand** past a certain size. Tool search **keeps definitions out of context** until Claude looks them up, which suits catalogues above roughly **twenty tools** where most sit idle, at the price of one **extra round trip** the first time.<sup>[7]</sup><sup>[8]</sup> Below about **ten tools**, sending everything up front is faster.<sup>[8]</sup> Chapter 10 covers the servers that supply large catalogues.
+- **Consolidate one resource:** Group operations on a single resource under an `action` parameter (e.g., `manage_issue` with `action` set to `"create"`, `"update"`, or `"close"`) to shrink the list without hiding features.<sup>[2]</sup> Avoid the **catch-all dispatcher** anti-pattern: merging unrelated operations into one generic tool with a free-text argument strips per-operation schemas and leaves the same choice with fewer guardrails.
+- **Scope tools per task:** Expose only tools the current task needs to cut tokens and candidate confusion. Avoid the opposite anti-pattern of creating separate tools for minor variations.
+- **Load on demand:** **Tool search** keeps full definitions out of context until Claude looks them up (Chapter 10 covers large-catalog servers).<sup>[7]</sup><sup>[8]</sup> Use it above ~20 mostly idle tools (tradeoff: one extra round trip on first lookup); below ~10 tools, send all definitions up front.<sup>[7]</sup><sup>[8]</sup>
 
 ## How Wrong Answers Are Built on This Material
 
-Every wrong answer here describes something a **working developer** does. Sharper prompts, lower temperature, fewer tools, a **router**: all real, all deployed somewhere sensible. **Four assumptions turn them wrong**.
+Wrong exam options often apply valid techniques (sharper prompts, lower temperature, fewer tools, routers) to the wrong mechanism. Four traps turn them wrong:
 
-- **Advice offered where enforcement was required**. An **instruction telling the model** to include the field, or to weigh the choice more carefully. **Instructions are consulted**; **schemas, `strict` and `tool_choice` bind**. It becomes correct only where a scenario asks how to **influence behaviour rather than guarantee** it.
-- A **false success substituted for a real failure**. **Placeholder data**, an **empty result**, or a **tool removed without a word**, each converting a **stoppable error** into a **wrong answer that travels**. Ask what a downstream reader would conclude from the option's return value.
-- The **choice relocated rather than removed**. **Merging two distinct tools** into a **generic one**, **routing on keywords**, or moving descriptions into the **system prompt**. All three leave the **decision in play** with less structure supporting it.
-- A **dial turned that does not touch the mechanism**. **Lowering temperature** to repair a **missing parameter**, or **reordering the tools array** because **position looks like priority**. Both act on something real and unrelated to the fault.
+- **Advice instead of enforcement:** Prompt instructions only nudge behavior; schemas, `strict`, and `tool_choice` enforce rules.
+- **False success instead of failure:** Returning placeholder data, empty results, or silently dropping a tool hides a stoppable error and corrupts downstream steps.
+- **Moving the choice instead of removing it:** Merging distinct tools into one generic tool, keyword routing, or moving descriptions into the system prompt preserves ambiguity with less structure.
+- **Wrong-mechanism tuning:** Lowering temperature cannot fix a missing parameter; reordering `tools` does not prioritize earlier items.
 
-Match on the **mechanism a scenario names**, never on the domain it is dressed in.
+Match the fix to the mechanism, never the domain story:
 
 | When the scenario says | The answer is usually | The trap is usually |
 |---|---|---|
-| Two tools get confused, and their descriptions are short or autogenerated | Rewrite each to state applicability and its boundary against the other | Merging them, routing around them, or urging care |
-| Required parameters go missing from calls | Tighten the schema: required array, enums, per-parameter format | A sampling setting, or an instruction in the prompt |
-| Arguments arrive that the schema never declared | Validate at dispatch, as a known error path | Relaxing the schema, or dispatching after logging |
-| A tool times out intermittently and the run dies | Bounded retry inside the tool, then a structured error | A fabricated record, an empty success, or withdrawing the tool |
-| Definitions dominate context and most go unused per task | Narrow what is exposed per task, or load on demand | Treating the surface as fixed, or relocating definitions |
-| A specific step must happen before anything else | Force that tool on the first request | A firmer instruction, or checking the narration afterwards |
-| Selection got worse when tools were added | Overlapping descriptions, repaired by consolidating and disambiguating | A silent cap on tool count, or ordering read as ranking |
+| Two tools get confused, and their descriptions are short or autogenerated | Rewrite each description to state when to use it and its boundary against the other tool | Merging them, routing around them, or telling the model to be more careful |
+| Required parameters go missing from calls | Tighten the schema using the `required` array, enums, and per-parameter formats | Changing a sampling setting or adding an instruction in the prompt |
+| Arguments arrive that the schema never declared | Validate arguments at dispatch as a known error path | Relaxing the schema, or logging the issue and dispatching anyway |
+| A tool times out intermittently and the run dies | Use bounded retries inside the tool, then return a structured error | Returning a fake record, returning an empty success, or removing the tool |
+| Definitions dominate context and most go unused per task | Narrow which tools are exposed per task, or load them on demand | Treating the tool list as fixed, or moving definitions elsewhere |
+| A specific step must happen before anything else | Force that tool on the first request | Writing a firmer instruction or checking the model's text output afterward |
+| Selection got worse when tools were added | Fix overlapping descriptions by consolidating tools and clarifying boundaries | Silently capping the tool count, or treating list order as a priority ranking |
 
-One habit generalises past the table. Ask where the **information an option changes** is actually read: in the description at **selection time**, in the schema at **generation time**, in your code at **dispatch time**, or in the result on the **turn after**. Wrong answers here are overwhelmingly **repairs applied** at the wrong one of those four points.
+Identify which stage actually reads the changed setting—wrong answers fix the wrong stage:
+
+- **Selection time:** Tool description
+- **Generation time:** Tool schema
+- **Dispatch time:** Your dispatch code
+- **Turn after:** Tool result
 
 ## What to Remember
 
-- A **tool call** is a **proposal from a non-deterministic caller**, not trusted input. **Claude emits `tool_use`, your code executes**, and the outcome returns as a **`tool_result` echoing the `tool_use_id`** in the **immediately following user turn**, one per call, results first.
-- The **description is read at selection time**, so it states what the **tool does**, when to **reach** for it, what it **returns**, and carries a **boundary clause** naming the **requests it does not serve** and which tool does. **Three or four sentences**; a **trigger buried in paragraph two** is not read.
-- **Selection lives in the description**; **argument completeness** lives in the **schema**. Wrong tool and missing field are **two defects repaired in two places**, and one fix never covers both.
-- **Required** means the operation is **meaningless without the field**. **Over-marking forces invented values**, **under-marking** produces **short calls**, and **enums, formats and `input_examples`** remove decisions the model would otherwise guess at. **`strict: true`** goes further, constraining sampling so an **integer field arrives as an integer**, across a supported **JSON Schema** subset that **excludes complex regex patterns**.
-- **Validate arguments at dispatch**, the last point you control them. **Loosening the schema** makes a remote service your **first validator**, and **dispatching after logging** forwards a **fault you already caught**.
-- **Approval belongs at dispatch**: before **irreversible writes**, before a plan **starts executing**, and on **results outside expected bounds**. A **denial carrying a reason** is something Claude can route around, and **silence is not**.
-- **Return `is_error`** with a **short statement of what failed**, because **recovery is never more specific** than the error it is given. A **placeholder record**, an **empty success** and a **silently withdrawn tool** each assert something untrue.
-- **Retry transient failures inside the tool** with **backoff** and a **bounded attempt count**. **Retrying the same call unchanged** repeats a non-deterministic step with no new input.
-- A **tool set costs twice**: **overlapping descriptions** make selection ambiguous, and every **definition is billed** on every request. Fifty tools can occupy **ten to twenty thousand tokens**, and accuracy **degrades past thirty to fifty** loaded.
-- **Consolidate one resource's operations** under an **action parameter**, never **unrelated contracts** into a **catch-all**, which moves the choice into a **free-text argument** with **no per-operation schema**. The exposed surface is a **per-task decision**: **load on demand** above roughly **twenty tools**, send everything **below about ten**.
-- **`tool_choice`** takes **`auto`, `any`, `tool` and `none`**: **`any` compels** a call, **`tool` names** which one, and under either the API **prefills the assistant turn**.
+- **Tool calls are proposals:** A **tool call** comes from a non-deterministic caller, not trusted input. Claude emits `tool_use`; your code executes it and returns one `tool_result` per call first in the immediately following user turn, echoing `tool_use_id`.
+- **Descriptions drive selection:** Read at selection time. State what the tool does, when to use it, what it returns, and a **boundary clause** naming excluded requests and their correct tool; keep to 3–4 sentences so triggers are not buried in a second paragraph.
+- **Separate defects, separate fixes:** Wrong tool selection is fixed in the description; missing arguments are fixed in the schema. One fix never covers both.
+- **Strict schemas prevent guessing:** Mark fields `required` only when the operation is meaningless without them (too many forces invented values; too few causes incomplete calls). Use enums, formats, and `input_examples` to prevent guessing, and set `strict: true` to constrain sampling (e.g., integers arrive as integers) across a JSON Schema subset excluding complex regex patterns.
+- **Validate at dispatch:** Dispatch is the last point to control arguments. Loosening the schema makes a remote service your first validator; logging and dispatching anyway forwards a caught fault.
+- **Approve risky actions at dispatch:** Require approval before irreversible writes, before plan execution, and when results fall outside expected bounds. Denial with a reason lets Claude adapt; silence does not.
+- **Return honest errors:** Set `is_error` with a brief failure reason; recovery is never more specific than the error message. Returning placeholder records, empty success, or silently removing a tool asserts something untrue.
+- **Retry inside the tool:** Handle transient failures inside the tool with backoff and bounded attempts. Asking Claude to retry unchanged repeats a non-deterministic step with no new input.
+- **Every toolset has a double cost:** Overlapping descriptions cause ambiguity, and all definitions are billed per request. 50 tools use 10,000–20,000 tokens; selection accuracy degrades above 30–50 loaded tools.
+- **Keep catalogs lean per task:** Consolidate one resource's operations under `action`—never unrelated contracts into a catch-all tool with free-text arguments and no per-operation schema. Expose only task-needed tools: load on demand above ~20 tools; send all up front below ~10.
+- **`tool_choice` options:** Accepts `auto`, `any`, `tool`, and `none`. `any` forces any tool call and `tool` forces a named tool; both prefill the assistant turn.
 
 ## Endnotes for this chapter
 

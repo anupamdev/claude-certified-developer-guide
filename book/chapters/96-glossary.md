@@ -1,95 +1,61 @@
 # Glossary
 
-**Summary:** *Two kinds of entry, and they fail differently. The names this book gives to recurring shapes exist so you can recognise a pattern in a scenario written about an industry nobody here has mentioned. The platform terms exist because their definitions are exact, items are built on the difference between two of them, and being approximately right about one is the same as being wrong. Chapter references point at where each is argued rather than merely used.*
+**Summary:** This glossary separates **recurring-pattern names** (book-coined failure modes transferable across unfamiliar exam industries) from **platform terms** (exact definitions where subtle distinctions decide right vs. wrong). Chapter references point to where each concept is explained in depth.
 
-## Names This Book Gives to Recurring Shapes
+## Recurring-Pattern Names
 
-The **accreting prompt** (ch. 5). A prompt that has grown by addition for months, where each paragraph was a reasonable response to one bad output and nothing was ever removed. It fails on length: verbose input pulls verbose output, which buys latency and no accuracy.
+- **accreting prompt** (ch. 5): Prompt grown over months by appending fix paragraphs (e.g., stacking ten extra rules) without trimming old instructions; wordy input encourages wordy output, adding latency without improving accuracy.
+- **boundary clause** (ch. 9): Tool-description sentence stating excluded requests and pointing to the right tool (e.g., *"Do not use this for refund status; call `get_refund` instead."*); without it, Claude calls the wrong tool, reads the result, then calls the right tool too.
+- **carried cost** (ch. 8): Cost of re-sending previously sent and paid context on a new request; prompt caching reduces it, whereas without caching, bills grow with conversation length even when new questions stay the same size.
+- **copy set** (ch. 22): Every credential storage or log location plus what each copy can access; leak damage depends on **copy count** (how many exist), **reach** (what each accesses), and **lifetime** (how long each stays valid).
+- **crossing rule** (ch. 16): Concrete boundary spec between components defining **allowed traffic**, **decision owner** (single deciding component), and **failure handling**; prompt-only rules are mere preferences the model usually follows.
+- **dependency assumed frozen** (ch. 23): Model, API version, endpoint, or schema treated as permanent simply because it has not changed yet; causes emergency incident migrations on someone else's deadline.
+- **enumeration test** (ch. 12): If all workflow steps can be listed ahead of time, runtime model selection adds cost and unpredictability without value; tests what a task leaves open, not whether simple designs are always better.
+- **execution question** (ch. 11): Whether a capability must reach a live system with state and caller authentication or is just knowledge about how work gets done; eliminates two of the four candidate mechanisms upfront.
+- **field of view** (ch. 19): System slice a single check observes (one function, call, flow, or metric); checks catch only in-view failures, so passing test suites can coexist with broken products.
+- **four-part call** (ch. 2): Four constant parts of every Claude request—**endpoint address** (destination), **headers** (auth and version pinning), **request body** (prompt and settings), and **response** (output your code interprets, not just reads); most debuggable failures sit at the seam between two parts.
+- **model-shaped dependency** (ch. 17): API dependency defined by five traits: **remote** (runs over a network), **variable** (outputs vary across runs), **metered** (per-call billing), **externally versioned** (changes on someone else's schedule), and **silent failures** (can fail while reporting success).
+- **ownership ledger** (ch. 13): Two-column framework check weighing what code leaves your codebase against what inherited assumptions arrive in its place; deciding from one column alone is not a real choice.
+- **placement sort** (ch. 5): Assigns prompt text location by how long it applies and who could have written it (e.g., permanent rules in system prompt; untrusted user text in user message), making placement a trust decision before a style decision.
+- **point of refusal** (ch. 21): Exact sequence step refusing to proceed; controls without one only influence what Claude tries without changing what the runtime allows (mere advice).
+- **reuse boundary** (ch. 10): Line where a capability stops belonging to one application and becomes a separately released multi-caller artifact, turning an internal function into a versioned contract with an upgrade schedule.
+- **shape question** and **truth question** (ch. 6): Separate response checks—**shape** (code-addressable: required fields, right types, allowed values; e.g., `{"status": "paid"}` passes even when unpaid) vs. **truth** (fields match reality); constrained generation settles shape, never truth.
+- **spent context** (ch. 7): Earlier finished-step data still re-sent on later requests (e.g., full raw search results kept after extracting one fact); wastes token budget and competes for model attention—both matter.
+- **standing constraint** (ch. 15): Pre-existing environmental rule absent from the task description that still decides design; violations surface late (e.g., a shared cache breaking tenancy months later when one tenant receives another's decision).
+- **standing grant** (ch. 14): Authority granted once in config and automatically inherited by every later session without checking task need (permission modes, settings files, context files, allow rules).
+- **unattributable window** (ch. 18): Gap of unrecorded changes between the last reproducible state and current state; its width measures configuration quality because nothing inside is traceable to a specific cause afterward.
+- **unstated triple** (ch. 4): Three implicit numbers (omitted from requirements docs) governing every model choice: **quality bar** (standard output must clear), **latency limit** (max acceptable wait), and **unit cost** (affordable cost per unit of work).
+- **waiting party** (ch. 3): Whoever or whatever waits on the clock for completion, determining the request pattern/mechanism: **a person** (watching output appear), **a caller** (blocked on a return value), or **a background job** (nobody waiting).
+- **writable channel** (ch. 20): Everything an injected instruction can reach—the assembled prompt, the model's reading of it, and the model's output; defenses rank by how far outside this channel they sit.
 
-The **boundary clause** (ch. 9). The sentence in a tool description naming the requests this tool does not serve, and which tool serves them instead. Leave it out and Claude has no way to rule the tool out, so it calls the tool, reads what comes back, and calls the other one too.
+## Platform Terms Whose Exact Meaning Decides Exam Questions
 
-The **carried cost** (ch. 8). What today's request pays for material you sent, and were already charged for, on an earlier one. It is the quantity caching attacks, and it grows with conversation length while the question you are asking stays the same size.
-
-The **copy set** (ch. 22). Every place a credential's value has come to rest, together with the access each of those places carries. Three measurements describe the damage a leak does: how many copies exist, what each one reaches, and how long each stays valid.
-
-The **crossing rule** (ch. 16). What makes an edge between components real rather than notional. Three things have to be written down: what may cross, which single component decides, and what happens to material that fails the decision. Written only into a prompt, it is a preference with good adherence.
-
-The **dependency assumed frozen** (ch. 23). A version, a model, an endpoint or a schema treated as permanent because it has not moved yet. It produces one specific failure: a migration run as an incident, on a deadline somebody else set, in the week it turns urgent.
-
-The **enumeration test** (ch. 12). Ask whether you can write down the steps in advance. If you can, a model choosing them at runtime adds cost and variance and buys nothing. It is a test for what the task leaves open, not an argument that simple designs are better.
-
-The **execution question** (ch. 11). Does this capability have to reach a system holding live state and authenticating its callers, or is it knowledge about how work gets done? Asked first, it removes two of four candidate mechanisms before any comparison starts.
-
-The **field of view** (ch. 19). What a single check can observe: one function, one call, one flow, one number. A failure is findable only by a check whose field of view contains it, which is why a suite of green tests and a broken product are perfectly consistent.
-
-The **four-part call** (ch. 2). Every request to Claude, reduced to what it always contains: an address, headers that authenticate and pin a version, a body, and a response you interpret rather than read. Every failure worth debugging sits in a seam between two of those parts.
-
-The **model-shaped dependency** (ch. 17). What sits on the far end of the call, described by the five properties that decide your engineering: remote, variable in what it returns, billed per call, versioned on somebody else's schedule, and able to fail while reporting success.
-
-The **ownership ledger** (ch. 13). Two columns for every framework decision: what leaves your codebase, and what arrives as an inherited assumption. A choice argued from one column alone is not a choice.
-
-The **placement sort** (ch. 5). Sorting the text in a prompt by two questions: how long it applies for, and who could have written it. Placement follows the answers, which makes instruction placement a trust decision before it is a style one.
-
-The **point of refusal** (ch. 21). The moment in a sequence where something declines to proceed. A control without one shapes what Claude tries to do and never changes what the runtime allows, which makes it advice.
-
-The **reuse boundary** (ch. 10). Where a capability stops belonging to one application and becomes a separately released artifact that several callers depend on. Crossing it converts an internal function into a versioned contract with an upgrade schedule.
-
-The **shape question** and the **truth question** (ch. 6). Two questions a response has to answer separately. Shape asks whether it is addressable: fields present, types right, values inside the permitted set. Truth asks whether those fields match the world. Constrained generation settles the first and cannot touch the second.
-
-The **spent context** (ch. 7). Material fetched for a step that has since finished, resent on every later request, drawing on the same budget as the question you actually want answered. It costs tokens and competes for attention, and both halves matter.
-
-The **standing constraint** (ch. 15). A property of the environment that predates the request, appears in nobody's description of the work, and decides the design anyway. It announces itself late: a tenancy rule violated by a cache surfaces months later, once, when one tenant is served another tenant's decision.
-
-The **standing grant** (ch. 14). Authority handed over once, in a file, then inherited by every session afterwards without anyone asking whether the task in front of them needs it. Permission modes, settings files, context files and allow rules are all standing grants.
-
-The **unattributable window** (ch. 18). The span between the last reproducible state and the current one, holding every change nobody recorded. Its width is the real measure of how well a system is configured, and nothing inside it can be attributed after the fact.
-
-The **unstated triple** (ch. 4). Three figures a model choice depends on that arrive in no requirements document: the quality bar the output must clear, the ceiling on how long somebody will wait, and the spend the business carries per unit of work.
-
-The **waiting party** (ch. 3). The entity whose clock the request sits on. Naming it decides the request shape on its own: a person watching output appear, a caller blocked on a return value, and a job nobody is waiting for want three different mechanisms.
-
-The **writable channel** (ch. 20). Everything an injected instruction can reach: the assembled prompt, the model's reading of it, and the model's output. Defences are ranked by how far outside that channel they sit.
-
-## Platform Terms Whose Exact Meaning Decides Items
-
-**Adaptive thinking**. The model judging how much visible reasoning a request warrants, rather than a caller setting a token budget for it. On the newest models an explicit `budget_tokens` value is not supported and returns a `400`, and effort is a separate output-level setting (ch. 1, ch. 17).
-
-**Agent SDK**. Anthropic's implementation of the agent loop, with the tool-calling cycle, context handling, permissions and session management already built. Adopting it deletes roughly sixty lines and installs a set of assumptions in their place (ch. 13).
-
-**Batch API**. Asynchronous processing for work nobody is waiting on, priced at a discount against synchronous calls. The discount stacks with other pricing modifiers (ch. 3, ch. 8).
-
-**Context window**. The capacity a single request has for everything it carries: system prompt, tools, conversation history, retrieved material, and the output for the turn. It is working memory rather than storage, and caching changes what those tokens cost rather than whether they occupy room (ch. 1, ch. 7).
-
-**Effort**. A setting governing how much work goes into producing the response. It is independent of model choice and of thinking, which makes model, thinking and effort three settings rather than one quality dial (ch. 1).
-
-**Fast mode**. A speed setting, buying output tokens per second at premium pricing. It does not buy capability (ch. 1).
-
-**Hook**. A deterministic action the runtime executes at a defined point in the sequence, regardless of what the model decided. It is where an absolute prohibition belongs, because a context file cannot enforce one (ch. 14, ch. 21).
-
-**Idempotent**. Safe to repeat. Any retry crossing a boundary that writes performs a second write unless the operation is idempotent, which is why retry policy and write design are one decision (ch. 19).
-
-**MCP configuration scope**. Who loads a server, and nothing else. `local` is private to one project, `project` lives in a committed `.mcp.json` and reaches everyone who clones the repository, and `user` is private to you across every project (ch. 10).
-
-**MCP transport**. How the client reaches the server, decided by process locality. A server documented with a command to run uses stdio, one documented with a URL uses HTTP or SSE, and tools written in the application's own code use an in-process server with no transport at all (ch. 10, ch. 11).
-
-**Messages API**. The synchronous request path, and stateless. The full conversational history goes up on every call, no handle identifies a conversation, and anything absent from the request is absent from the model's view (ch. 3, ch. 16).
-
-**Plugin**. Skills, agents, hooks and MCP servers bundled into one versioned installable unit, which is how a chosen set travels to a team. Plugin skills are namespaced with the plugin's name so two plugins can ship a skill of the same name (ch. 11).
-
-**Prompt caching**. Charging a reduced rate for a prefix seen before. Prefixes assemble in one order, tools then system then messages, and a change at any level invalidates that level and everything after it. The five-minute duration writes at 1.25x input price and the hour at 2x (ch. 8).
-
-**Permission mode**. The standing setting deciding what Claude Code may do without asking. A resumed session restores it with named exceptions: plan mode and bypass mode are never restored, so a resumed session starts where a new one would (ch. 14, ch. 16).
-
-**`stop_reason`**. The field saying why generation ended, and the one place several silent failures are visible. A refusal arrives as a `200` response carrying `stop_reason: "refusal"`, and a `max_tokens` truncation arrives as a `200` as well (ch. 2, ch. 6).
-
-**`tool_use` and `tool_result`**. The two halves of a tool call. Claude returns `stop_reason: "tool_use"` with one or more `tool_use` blocks; your code executes and replies with a new user turn of `tool_result` blocks, each echoing the `tool_use_id` of the call it answers, results first and one per call (ch. 3, ch. 9).
-
-**Prompt injection**. Instructions planted in content the model reads on somebody's behalf, weighed alongside yours because from inside the sequence they are the same kind of thing. The defence is placement and gating rather than a stronger instruction (ch. 20).
-
-**`Retry-After`**. The header saying when to try again. Its absence carries information: a `429` raised by a spend cap carries no such header and keeps failing until access is restored, so retrying it turns a billing problem into an outage (ch. 2).
-
-**Skill**. A packaged procedure Claude loads and follows, as against a tool it calls. It carries knowledge about how work gets done and cannot reach a system holding live state on its own (ch. 11).
-
-**Subagent**. A unit running in its own context-isolated thread, with its own model, system prompt, tools, connected servers and skills. It starts empty and inherits no Skills from its parent, so whatever the next stage needs has to be written into the launching prompt (ch. 7, ch. 11, ch. 12).
-
-**Zero-shot, one-shot and few-shot**. Three prompting modes separated by how many worked examples the prompt carries. Zero-shot describes the task and supplies none. Examples cost input tokens on every call, which makes the choice a priced one (ch. 1).
+- **Adaptive thinking:** Model decides visible reasoning with no fixed token budget; passing explicit `budget_tokens` on the newest models is unsupported (`400` error). Effort is a separate output-level setting (ch. 1, ch. 17).
+- **Agent SDK:** Anthropic's prebuilt agent loop (tool-calling cycle, context handling, permissions, session management); deletes ~60 lines of custom code and installs built-in assumptions (ch. 13).
+- **Batch API:** Async processing for non-urgent background work (e.g., overnight bulk classification) at a discount vs. synchronous calls; discount stacks with other pricing modifiers (ch. 3, ch. 8).
+- **Context window:** Single-request working memory (not storage) holding: system prompt, tools, conversation history, retrieved material, and that turn's output. Prompt caching cuts repeated-token cost, not context space (ch. 1, ch. 7).
+- **Effort:** Controls work spent producing a response; independent of model choice and thinking (three separate settings, not one quality dial) (ch. 1).
+- **Fast mode:** Higher output tokens/second at premium pricing; buys speed, not capability (ch. 1).
+- **Hook:** Deterministic runtime action at a defined sequence point regardless of model decisions. Hard prohibitions (e.g., blocking edits to a protected file) belong in hooks; context files alone cannot enforce an absolute ban (ch. 14, ch. 21).
+- **Idempotent:** Safe to repeat without extra side effects. Non-idempotent retries across write boundaries execute duplicate writes (e.g., unique key prevents double-charging a card on payment retry), making retry policy and write design one decision (ch. 19).
+- **MCP configuration scope:** Controls only who loads an MCP server (ch. 10):
+  - **`local`**: Private to you in one project.
+  - **`project`**: Committed `.mcp.json`; shared with everyone cloning the repo.
+  - **`user`**: Private to you across all projects.
+- **MCP transport:** Client-to-server connection determined by where the server runs (ch. 10, ch. 11):
+  - **stdio**: Server documented with a run command.
+  - **HTTP or SSE**: Server documented with a URL.
+  - **In-process server**: Tools live inside application code; no transport needed.
+- **Messages API:** Synchronous, stateless path with no server-side chat handle; send full conversation history every call—anything omitted does not exist in the model's view (ch. 3, ch. 16).
+- **Plugin:** Versioned, installable bundle of skills, agents, hooks, and MCP servers for team sharing. Skills are namespaced by plugin name (`plugin-a:deploy`, `plugin-b:deploy`) to prevent name conflicts (ch. 11).
+- **Prompt caching:** Reduced rate for repeated prompt prefixes in fixed order: `1. Tools` → `2. System` → `3. Messages`. Changing any level invalidates it and all following levels (e.g., editing a tool definition breaks system prompt and messages cache). Write cost: 5-minute duration at 1.25x input price; 1-hour at 2x (ch. 8).
+- **Permission mode:** Standing setting for what Claude Code can do without asking; session resume restores it except **Plan mode** and **Bypass mode** (never restored, so resumed sessions start like new ones) (ch. 14, ch. 16).
+- **`stop_reason`:** Response field stating why generation ended; surfaces silent failures because both refusals (`stop_reason: "refusal"`) and `max_tokens` truncations arrive as `200` responses (ch. 2, ch. 6).
+- **`tool_use` and `tool_result`:** Two halves of a tool call—Claude returns `stop_reason: "tool_use"` with `tool_use` block(s); your code runs the tools and replies in a new user turn with `tool_result` blocks (ch. 3, ch. 9):
+  - Place `tool_result` blocks first in the user turn.
+  - Include one `tool_result` block per call, echoing its `tool_use_id`.
+- **Prompt injection:** Instructions planted in model-read content (e.g., web page, email); weighed alongside your instructions in the prompt stream. Defend via placement and gating, not stronger instructions (ch. 20).
+- **`Retry-After`:** Header stating when to retry; omitted on spend-cap `429`s, which keep failing until access is restored (retrying turns a billing problem into an outage) (ch. 2).
+- **Skill:** Packaged procedure Claude loads and follows (not a callable tool); carries workflow knowledge and cannot reach live-state systems on its own (ch. 11).
+- **Subagent:** Isolated context with its own model, system prompt, tools, connected servers, and skills; starts empty, inherits no parent Skills, and requires all next-stage info in its launch prompt (ch. 7, ch. 11, ch. 12).
+- **Zero-shot, one-shot and few-shot:** Prompting modes by worked-example count: **Zero-shot** (task description, no examples), **One-shot** (1 worked example), **Few-shot** (multiple worked examples). Examples cost input tokens every call, making example count a cost decision (ch. 1).
