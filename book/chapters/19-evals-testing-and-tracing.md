@@ -60,8 +60,8 @@ Open the trace and inspect the raw model output before downstream code touches i
 An **eval** has a whole-run final-output field of view: it measures whether a change improved results across a fixed test set, not where inside a run a failure occurred.
 
 - **Task coverage before rubric tuning**:
-  - Start with 20 to 50 tasks drawn from real failures, covering both cases where behavior should occur and cases where it should not.<sup>[6]</sup>
-  - Validate automated judge scores against expert human judgment and recalibrate as the system changes.<sup>[6]</sup>
+  - Build **golden sets** starting with 20 to 50 tasks drawn from real failures, mixing regression tests and behavioral checks across both cases where behavior should occur and cases where it should not.<sup>[6]</sup>
+  - Calibrate **LLM-as-judge** harnesses against expert human-labeled data and recalibrate as the system changes.<sup>[6]</sup>
   - Eliminate task-spec ambiguity so two domain experts independently reach the same verdict.<sup>[6]</sup>
 - **Dataset granularity**:
   - Store category labels on every record so you can slice performance by subgroup; you cannot measure an axis absent from the data.

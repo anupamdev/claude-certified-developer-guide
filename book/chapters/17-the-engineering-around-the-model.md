@@ -1,6 +1,6 @@
 # Chapter 17: REST, Versioning, Review: The Exam Beyond Claude
 
-**Summary**: *The third-heaviest skill on the exam tests standard software engineering in AI scenarios rather than Claude trivia: REST contracts, tolerant JSON parsing, bounded concurrency, treating prompts like code in reviews, CI regression checks, and safe migrations. Missing these questions costs just as many points as missing Claude-specific ones.*
+**Summary**: *A core pillar of Domain 2 (Applications and Integration, 20%—the heaviest domain on the exam) tests standard software engineering in AI scenarios rather than Claude trivia: REST contracts, tolerant JSON parsing, bounded concurrency, treating prompts like code in reviews, CI regression checks, and safe migrations. Missing these questions costs just as many points as missing Claude-specific ones.*
 
 ## Seven Named Topics Beyond Claude
 

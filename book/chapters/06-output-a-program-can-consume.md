@@ -92,8 +92,9 @@ A check catches confident wrong answers only when grounded outside the model:
 - Route violations to human review instead of retrying until the check passes.
 
 Two documented techniques reduce ungrounded claims up front:
-- Restrict Claude to supplied documents instead of general knowledge to eliminate unsourced claims.<sup>[6]</sup>
+- Restrict Claude to supplied documents instead of general knowledge—and instruct it to return `'not found'` when the documents do not contain the answer—to eliminate fabricated claims.<sup>[6]</sup>
 - Enable **citations** to return exact supporting passages for programmatic or human verification.<sup>[7]</sup>
+- **Full context vs. retrieval:** Decide based on **corpus size, cost, and freshness**—pass the full document set in context when small and stable (especially with caching), and retrieve only relevant passages when the corpus is too large, changes rapidly, or per-query stuffing blows the budget (see Chapter 7).
 
 Include structured **provenance** fields alongside extracted figures (source type, exact excerpt or returned value, timestamp, verification state) to answer four questions:
 - What kind of source was it?

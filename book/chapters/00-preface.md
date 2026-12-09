@@ -14,11 +14,11 @@ What software is bad at is knowing the limits of what it knows. That is why the 
 
 You have the exam booked, or you are deciding whether to book it. That is the only reader this book was written for, and that focus settled every choice about what to include.
 
-The exam has 53 items in 120 minutes, using multiple-choice and multiple-response questions, and each item tells you how many answers to select. Scores run from 100 to 1,000, and 720 passes. The exam is based on a published blueprint of 8 domains and 25 skills, with a weight listed for each individual skill rather than only for each domain—more detail than most certifications share. This book is organized around that blueprint, and the back matter maps every skill to the chapter that covers it.
+The exam has **70 items** (60 scored and 10 unscored items) in **120 minutes**, using scenario-based multiple-choice questions, and each item tells you how many answers to select. Scores run from 100 to 1,000, and **720 passes**. The exam fee is $125 USD, and the credential is valid for 12 months (renewable via a free, non-proctored assessment when current). Under Exam Guide Version 1.1 (effective December 7, 2026), the exam is based on a published blueprint of **8 domains and 24 objectives**, with percentage weights published per domain. This book is organized around that blueprint, and the back matter maps every domain and objective to the chapters that cover it.
 
 One rule guided every section: every paragraph had to earn its place by helping you answer something the exam tests. Nothing was kept just for being interesting, complete, or thorough. If a passage would not help you answer a question you would otherwise miss, it was left out.
 
-There is good writing on building with these models, but almost none of it is organized around what the exam asks. This book is not a general survey. It is roughly 72,000 words aimed at 25 named skills—about a weekend to read and an evening to review. That length is deliberate: a shorter book you actually finish helps more than an exhaustive one you never get through, and the topic is too broad for a complete reference to be practical for someone preparing for an exam.
+There is good writing on building with these models, but almost none of it is organized around what the exam asks. This book is not a general survey. It is a focused, concise guide aimed at the 24 exam objectives—easy to read over a weekend and skim again in an evening. That length is deliberate: a shorter book you actually finish helps more than an exhaustive one you never get through, and the topic is too broad for a complete reference to be practical for someone preparing for an exam.
 
 ## What the Exam Is Actually Like
 
@@ -26,7 +26,7 @@ Two facts about this exam shape the entire book, and both are worth knowing befo
 
 First, nearly every wrong answer describes a real feature that works—just used in the wrong place. Exam options are not filled with obvious nonsense. They are built from valid features applied one step out of place: a Skill where a server was needed, a context file where a hook was needed, or a retry where the failure was permanent. Knowing that a feature exists helps very little on this exam; knowing what problem it is meant to solve is almost everything.
 
-Second, about a third of the exam is not about Claude. Domain 2 alone is 33.1% and covers REST semantics, versioning, code review discipline, and application boundaries. Domain 4, which covers evaluation, testing, and debugging, is 2.6%. That is a thirteen-fold spread. If you budget your study time by how interesting a topic sounds, you will spend your evenings on the wrong material. The coverage map at the back lists every weight so you can allocate your time deliberately.
+Second, this exam balances Claude-specific knowledge with real production engineering across all eight domains. **Applications and Integration** is the largest domain at **20%**, followed closely by **Agents and Workflows (17%)**, **Prompt and Context Engineering (15%)**, and **Model Selection and Optimization (12%)**. Meanwhile, **Eval, Testing, and Debugging (10%)**, **Tools and MCP (10%)**, **Claude Code (8%)**, and **Security and Safety (8%)** each carry substantial weight—only a 2.5× spread between the largest and smallest domains. You cannot afford to skip testing, evals, or Claude Code; the coverage map at the back lists every domain weight so you can allocate your study time deliberately.
 
 ## How a Chapter Is Built
 
